@@ -280,3 +280,17 @@ def test_compound_key_update_migrates_legacy_code_only_snapshot(tmp_path):
     assert load_tdx_data(
         "600519", exchange="SH", asset_type="stock", data_dir=tmp_path
     ).shape[0] == 3
+
+
+
+def test_store_rejects_mixed_adjustment_modes_for_one_instrument(tmp_path):
+    bars = parse_kline_payload(_payload([_row("20260105", 1500.0)]))[0]
+    upsert_tdx_bars(
+        "600519", bars, exchange="SH", asset_type="stock",
+        adjustment="前复权", data_dir=tmp_path,
+    )
+    with pytest.raises(ValueError, match="不能混合不同复权口径"):
+        upsert_tdx_bars(
+            "600519", bars, exchange="SH", asset_type="stock",
+            adjustment="不复权", data_dir=tmp_path,
+        )
