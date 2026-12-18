@@ -167,7 +167,9 @@ def test_retry_failed_job_processes_only_failed_payload_files(tmp_path):
         {"code": "000858", "name": "五粮液", "exchange": "SZ", "asset_type": "stock"},
     ])
     store_dir = tmp_path / "store"
-    first = ingest_tdx_payload_batch(payload_dir, store_dir, universe=universe)
+    first = ingest_tdx_payload_batch(
+        payload_dir, store_dir, universe=universe, adjustment="不复权"
+    )
     assert first["succeeded"] == 1
     assert first["failed"] == 1
 
@@ -178,3 +180,5 @@ def test_retry_failed_job_processes_only_failed_payload_files(tmp_path):
     assert retried["succeeded"] == 1
     assert retried["items"][0]["file"] == "000858.json"
     assert (store_dir / "SZ.000858.stock.csv").exists()
+    from quantlab.tdx_store import get_tdx_manifest
+    assert get_tdx_manifest(store_dir)["symbols"]["SZ.000858.stock"]["adjustment"] == "不复权"
