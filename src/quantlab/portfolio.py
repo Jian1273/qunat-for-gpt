@@ -51,7 +51,7 @@ def _build_rebalance_schedule(
     price_index: pd.DatetimeIndex,
     assets: pd.Index,
 ) -> tuple[pd.DataFrame, pd.Series]:
-    """Map each supplied weight row to the next available market date."""
+    """Map close-time weight decisions to the next available close."""
     desired = target_weights.copy()
     desired.columns = [str(column).strip() for column in desired.columns]
     if desired.columns.has_duplicates:
@@ -78,8 +78,7 @@ def _build_rebalance_schedule(
 
     schedule = pd.DataFrame(np.nan, index=price_index, columns=assets, dtype=float)
     for rebalance_date, row in desired.iterrows():
-        # Decisions are made at the signal date's close; execute at the next
-        # available close, never at the same closing print.
+        # A decision made after a close cannot use that same closing price.
         market_position = price_index.searchsorted(rebalance_date, side="right")
         if market_position < len(price_index):
             schedule.iloc[market_position] = row.to_numpy(dtype=float)
@@ -97,17 +96,16 @@ def run_portfolio_backtest(
     commission_bps: float = 5.0,
     slippage_bps: float = 2.0,
 ) -> PortfolioResult:
-    """Backtest a long-only portfolio with natural weight drift and rebalance costs.
+    """Backtest target weights with next-close execution and natural weight drift.
 
-    Each row in target_weights is a close-time rebalance decision. It is mapped
-    to the next available price date strictly after that timestamp, where the
-    rebalance is executed at the close. The new holdings earn the following
-    close-to-close interval. Between decisions, holdings drift naturally.
-    Weights are non-negative and sum to at most 100%; residual capital is
-    zero-yield cash. Turnover cost is charged at execution.
+    Each row in target_weights is a close-time decision mapped to the next
+    available close strictly after the signal timestamp. The instruction is
+    executed at that close and held over the subsequent close-to-close interval.
+    Holdings drift naturally between explicit rebalance dates. Weights are
+    non-negative and sum to at most 100%; residual capital earns zero.
 
-    The benchmark is equal-weight buy-and-hold with equal initial dollar
-    allocation and naturally drifting weights.
+    The final close has no subsequent return interval in the sample, so an
+    instruction scheduled only for that final close is not counted as a trade.
     """
     price_frame = _normalize_prices(prices)
     if not np.isfinite(initial_capital) or initial_capital <= 0:
@@ -125,53 +123,54 @@ def run_portfolio_backtest(
     desired, rebalance_mask = _build_rebalance_schedule(
         target_weights, price_frame.index, price_frame.columns
     )
-    asset_returns = (
-        price_frame.shift(-1).div(price_frame).sub(1.0).fillna(0.0)
-    )
+    market_returns = price_frame.pct_change(fill_method=None).iloc[1:]
     cost_rate = (commission_bps + slippage_bps) / 10_000.0
 
     asset_count = price_frame.shape[1]
     current_weights = np.zeros(asset_count, dtype=float)
-    held_weights = np.zeros((len(price_frame), asset_count), dtype=float)
-    portfolio_returns = np.zeros(len(price_frame), dtype=float)
-    turnovers = np.zeros(len(price_frame), dtype=float)
+    held_weights = np.zeros((len(price_frame) - 1, asset_count), dtype=float)
+    portfolio_returns = np.zeros(len(price_frame) - 1, dtype=float)
+    turnovers = np.zeros(len(price_frame) - 1, dtype=float)
 
-    for row_number, (_, daily_returns) in enumerate(asset_returns.iterrows()):
-        daily_asset_returns = daily_returns.to_numpy(dtype=float)
+    for period_number in range(len(price_frame) - 1):
+        start_row = period_number
+        daily_returns = market_returns.iloc[period_number].to_numpy(dtype=float)
         cost_fraction = 0.0
 
-        # A close-time target is executed at this bar's close and is held
-        # over the next close-to-close interval.
-        if bool(rebalance_mask.iloc[row_number]):
-            new_weights = desired.iloc[row_number].to_numpy(dtype=float)
+        # Execute close-time instructions at this interval's starting close.
+        if bool(rebalance_mask.iloc[start_row]):
+            new_weights = desired.iloc[start_row].to_numpy(dtype=float)
             turnover = float(np.abs(new_weights - current_weights).sum())
             cost_fraction = turnover * cost_rate
             if cost_fraction >= 1.0:
                 raise ValueError("当前手续费与滑点设置会消耗全部组合权益，请降低成本参数。")
-            turnovers[row_number] = turnover
+            turnovers[period_number] = turnover
             current_weights = new_weights
 
-        held_weights[row_number] = current_weights
-        gross_return = float(np.dot(current_weights, daily_asset_returns))
+        held_weights[period_number] = current_weights
+        gross_return = float(np.dot(current_weights, daily_returns))
         gross_growth = 1.0 + gross_return
         if gross_growth <= 0:
             raise ValueError("组合净值已归零或为负，无法继续计算权重漂移。")
-        portfolio_returns[row_number] = gross_growth * (1.0 - cost_fraction) - 1.0
-        current_weights = current_weights * (1.0 + daily_asset_returns) / gross_growth
+        portfolio_returns[period_number] = gross_growth * (1.0 - cost_fraction) - 1.0
+        current_weights = current_weights * (1.0 + daily_returns) / gross_growth
 
+    start_dates = price_frame.index[:-1]
+    end_dates = price_frame.index[1:]
     positions = pd.DataFrame(
         held_weights,
-        index=price_frame.index,
+        index=start_dates,
         columns=price_frame.columns,
     )
     positions.columns.name = "asset"
     net_returns = pd.Series(
-        portfolio_returns, index=price_frame.index, name="portfolio_return"
+        portfolio_returns, index=end_dates, name="portfolio_return"
     )
-    turnover = pd.Series(turnovers, index=price_frame.index, name="turnover")
-    equity = ((1.0 + net_returns).cumprod() * float(initial_capital)).rename(
-        "portfolio_equity"
+    turnover = pd.Series(turnovers, index=start_dates, name="turnover")
+    equity_values = np.concatenate(
+        [[float(initial_capital)], float(initial_capital) * (1.0 + net_returns).cumprod().to_numpy()]
     )
+    equity = pd.Series(equity_values, index=price_frame.index, name="portfolio_equity")
 
     benchmark = (
         price_frame.div(price_frame.iloc[0]).mean(axis=1) * float(initial_capital)
