@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from quantlab.data import make_demo_data
+from quantlab.engine import run_backtest
 from quantlab.portfolio import run_portfolio_backtest
 from quantlab.walkforward import run_walk_forward
 
@@ -128,3 +129,22 @@ def test_walk_forward_rejects_insufficient_history():
     data = make_demo_data(periods=100)
     with pytest.raises(ValueError):
         run_walk_forward(data, "buy_hold", train_size=80, test_size=30)
+
+def test_single_asset_and_one_asset_portfolio_apply_identical_cost_timing():
+    index = pd.bdate_range("2024-01-01", periods=5)
+    open_price = pd.Series([100, 100, 100, 100, 110], index=index)
+    bars = pd.DataFrame({"open": open_price, "close": open_price}, index=index)
+    signal = pd.Series([0, 0, 1, 1, 1], index=index)
+    prices = pd.DataFrame({"AAA": open_price}, index=index)
+    weights = pd.DataFrame({"AAA": [0, 0, 1, 1, 1]}, index=index)
+
+    single = run_backtest(
+        bars, signal, commission_bps=100, slippage_bps=100
+    )
+    portfolio = run_portfolio_backtest(
+        prices, weights, commission_bps=100, slippage_bps=100
+    )
+
+    assert single.returns.iloc[-1] == pytest.approx(0.078)
+    assert portfolio.returns.iloc[-1] == pytest.approx(0.078)
+    assert single.returns.iloc[-1] == pytest.approx(portfolio.returns.iloc[-1])
