@@ -243,6 +243,7 @@ def ingest_tdx_payload_batch(
         "finished_at": finished_at,
         "payload_dir": str(payload_root),
         "data_dir": str(store_root),
+        "adjustment": adjustment,
         "total": len(items),
         "succeeded": succeeded,
         "failed": len(items) - succeeded,
@@ -277,7 +278,7 @@ def retry_failed_tdx_job(
     job_id: str,
     *,
     universe: str | Path | pd.DataFrame | None = None,
-    adjustment: str = "前复权",
+    adjustment: str | None = None,
 ) -> dict[str, Any]:
     """Retry only failed payload files from a persisted batch job."""
     root = Path(data_dir).expanduser()
@@ -301,7 +302,7 @@ def retry_failed_tdx_job(
         payload_root,
         root,
         universe=universe,
-        adjustment=adjustment,
+        adjustment=adjustment or previous.get("adjustment", "前复权"),
         only_files=failed_files,
         parent_job_id=job_id,
     )
