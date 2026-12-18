@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
+from quantlab.diagnostics import cost_sensitivity_analysis
 from quantlab.data import (
     load_baostock_data,
     load_yahoo_data,
@@ -189,8 +190,8 @@ k4.metric("最大回撤", fmt_pct(m["max_drawdown"]))
 k5.metric("年化波动率", fmt_pct(m["annual_volatility"]))
 k6.metric("交易次数", f'{result.trade_count:,}')
 
-overview, risk_tab, signals_tab, walk_forward_tab, portfolio_tab, methodology_tab = st.tabs(
-    ["绩效与净值", "风险诊断", "信号与持仓", "Walk-forward 样本外", "多资产组合", "数据与方法"]
+overview, risk_tab, signals_tab, walk_forward_tab, portfolio_tab, costs_tab, methodology_tab = st.tabs(
+    ["绩效与净值", "风险诊断", "信号与持仓", "Walk-forward 样本外", "多资产组合", "成本敏感性", "数据与方法"]
 )
 
 with overview:
@@ -410,12 +411,54 @@ with portfolio_tab:
         except (ValueError, KeyError, TypeError) as error:
             st.error(f"组合回测失败：{error}")
 
+with costs_tab:
+    st.subheader("交易成本压力测试")
+    st.markdown(
+        "保持同一组策略信号与执行规则不变，只放大或缩小手续费和滑点。"
+        "这能帮助判断策略收益是否依赖过于乐观的成交成本。"
+    )
+    cost_multipliers = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+    try:
+        sensitivity = cost_sensitivity_analysis(
+            market_data,
+            signal,
+            commission_bps=float(commission_bps),
+            slippage_bps=float(slippage_bps),
+            initial_capital=float(initial_capital),
+            multipliers=cost_multipliers,
+        )
+        display_sensitivity = sensitivity.copy()
+        for column in ("total_return", "cagr", "max_drawdown"):
+            display_sensitivity[column] = display_sensitivity[column].map(
+                lambda value: f"{value:.2%}"
+            )
+        for column in ("sharpe", "profit_factor", "turnover"):
+            display_sensitivity[column] = display_sensitivity[column].map(
+                lambda value: "∞" if value == float("inf") else f"{value:.2f}"
+            )
+        st.dataframe(display_sensitivity, use_container_width=True)
+        st.subheader("成本倍数与累计收益")
+        st.line_chart(sensitivity["total_return"].rename("累计收益"), height=260)
+        st.caption(
+            f"1× 基准假设：单边手续费 {commission_bps:.1f} bps，"
+            f"单边滑点 {slippage_bps:.1f} bps。3× 情景用于压力测试，"
+            "不是对真实交易成本的预测。"
+        )
+        st.download_button(
+            "下载成本敏感性 CSV",
+            data=sensitivity.to_csv().encode("utf-8-sig"),
+            file_name=f"{symbol or 'quantlab'}_cost_sensitivity.csv",
+            mime="text/csv",
+        )
+    except (ValueError, KeyError, TypeError) as error:
+        st.error(f"成本敏感性分析失败：{error}")
+
 with methodology_tab:
     st.subheader("回测约定")
     st.markdown(
         """
         - **无未来函数**：信号由当日收盘价计算，实际仓位在下一根日线生效。
-        - **交易成本**：仓位变化时按换手 ×（手续费 + 滑点）扣费，参数采用单边 bps。
+        - **交易成本**：仓位变化时按换手 ×（手续费 + 滑点）扣费，成交成本在持有期收益前扣除；成本敏感性页对成本倍数进行压力测试。
         - **收益口径**：日线收盘到收盘收益；当前引擎为多头 / 空仓模型，目标仓位范围 0–100%。
         - **基准**：单资产基准为买入并持有；组合基准为等权初始配置后自然漂移，两者均不扣基准交易成本。
         - **Walk-forward**：每个滚动训练窗仅用训练期指标选参，紧接其后的非重叠测试窗计算 OOS 收益；持仓和窗口边界换手成本连续计算。
