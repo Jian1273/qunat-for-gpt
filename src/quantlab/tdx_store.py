@@ -138,6 +138,7 @@ def parse_kline_payload(payload: str | dict[str, Any]) -> tuple[pd.DataFrame, di
         "name": str(attach.get("Name", "")).strip(),
         "hq_date": str(attach.get("HqDate", "")).strip(),
         "row_count": len(rows),
+        "setcode": str(data.get("SetCode", attach.get("SetCode", ""))).strip(),
     }
     return bars, meta
 
