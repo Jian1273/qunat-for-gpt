@@ -135,3 +135,18 @@ def test_batch_uses_exchange_prefix_for_compound_instrument_identity(tmp_path):
     assert report["succeeded"] == 1
     assert (tmp_path / "store" / "SH.600519.stock.csv").exists()
     assert not (tmp_path / "store" / "SZ.600519.stock.csv").exists()
+
+
+
+def test_coverage_does_not_double_count_ambiguous_legacy_code_only_snapshot(tmp_path):
+    from quantlab.tdx_store import parse_kline_payload, upsert_tdx_bars
+
+    bars = parse_kline_payload(_payload("600519", "旧版快照"))[0]
+    upsert_tdx_bars("600519", bars, data_dir=tmp_path)
+    universe = pd.DataFrame([
+        {"code": "600519", "name": "沪市证券", "exchange": "SH", "asset_type": "stock"},
+        {"code": "600519", "name": "深市证券", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    report = build_tdx_coverage_report(tmp_path, universe=universe)
+    assert report["available_count"] == 0
+    assert report["missing_count"] == 2
