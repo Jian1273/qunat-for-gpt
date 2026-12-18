@@ -20,6 +20,49 @@ def test_portfolio_positions_apply_on_next_bar():
     assert result.returns.iloc[2] == pytest.approx(0.10)
 
 
+def test_portfolio_charges_rebalance_for_natural_weight_drift():
+    index = pd.bdate_range("2024-01-01", periods=3)
+    prices = pd.DataFrame(
+        {"AAA": [100, 110, 110], "BBB": [100, 100, 100]},
+        index=index,
+    )
+    equal_weights = pd.DataFrame(
+        {"AAA": [0.5, 0.5, 0.5], "BBB": [0.5, 0.5, 0.5]},
+        index=index,
+    )
+
+    result = run_portfolio_backtest(
+        prices,
+        equal_weights,
+        commission_bps=10,
+        slippage_bps=0,
+    )
+
+    assert result.turnover.iloc[1] == pytest.approx(1.0)
+    assert result.turnover.iloc[2] > 0
+    assert result.weights.iloc[2]["AAA"] == pytest.approx(0.5)
+    assert result.weights.iloc[2]["BBB"] == pytest.approx(0.5)
+
+
+def test_portfolio_forward_fills_weights_between_explicit_rebalance_dates():
+    index = pd.bdate_range("2024-01-01", periods=4)
+    prices = pd.DataFrame(
+        {"AAA": [100, 110, 110, 110], "BBB": [100, 100, 100, 100]},
+        index=index,
+    )
+    weights = pd.DataFrame(
+        {"AAA": [0.5], "BBB": [0.5]},
+        index=[index[0]],
+    )
+
+    result = run_portfolio_backtest(
+        prices, weights, commission_bps=0, slippage_bps=0
+    )
+
+    assert result.weights.iloc[2]["AAA"] > result.weights.iloc[2]["BBB"]
+    assert result.turnover.iloc[2] == 0.0
+
+
 def test_portfolio_turnover_costs_reduce_equity():
     index = pd.bdate_range("2024-01-01", periods=4)
     prices = pd.DataFrame({"AAA": [100, 100, 100, 100]}, index=index)

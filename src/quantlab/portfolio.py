@@ -46,34 +46,17 @@ def _normalize_prices(prices: pd.DataFrame) -> pd.DataFrame:
     return frame.astype(float)
 
 
-def run_portfolio_backtest(
-    prices: pd.DataFrame,
+def _build_rebalance_schedule(
     target_weights: pd.DataFrame,
-    initial_capital: float = 100_000.0,
-    commission_bps: float = 5.0,
-    slippage_bps: float = 2.0,
-) -> PortfolioResult:
-    """Backtest target asset weights with next-bar execution and turnover costs.
-
-    Weights are long-only and total exposure may not exceed 100%; residual capital
-    remains in cash with zero return. Target weights decided at close t become
-    active for the next close-to-close return period. Missing weight dates are
-    forward-filled, then initialized to zero. The benchmark is equal-weight
-    buy-and-hold (initial equal dollar allocation, weights drift naturally).
-    """
-    price_frame = _normalize_prices(prices)
-    if initial_capital <= 0:
-        raise ValueError("初始资金必须大于 0。")
-    if commission_bps < 0 or slippage_bps < 0:
-        raise ValueError("手续费和滑点不能为负数。")
-    if target_weights is None or target_weights.empty:
-        raise ValueError("目标权重矩阵为空。")
-
+    price_index: pd.DatetimeIndex,
+    assets: pd.Index,
+) -> tuple[pd.DataFrame, pd.Series]:
+    """Map each supplied weight row to the next available market date."""
     desired = target_weights.copy()
     desired.columns = [str(column).strip() for column in desired.columns]
     if desired.columns.has_duplicates:
         raise ValueError("目标权重矩阵不能包含重复的资产列。")
-    unknown_assets = set(desired.columns) - set(price_frame.columns)
+    unknown_assets = set(desired.columns) - set(assets)
     if unknown_assets:
         raise ValueError(f"权重中包含价格矩阵没有的资产: {sorted(unknown_assets)}")
 
@@ -83,13 +66,7 @@ def run_portfolio_backtest(
     if desired.index.tz is not None:
         desired.index = desired.index.tz_convert(None)
     desired = desired.apply(pd.to_numeric, errors="raise")
-    aligned_index = desired.index.union(price_frame.index).sort_values()
-    desired = (
-        desired.reindex(index=aligned_index, columns=price_frame.columns)
-        .ffill()
-        .reindex(price_frame.index)
-        .fillna(0.0)
-    )
+    desired = desired.reindex(columns=assets).fillna(0.0)
 
     values = desired.to_numpy(dtype=float)
     if not np.isfinite(values).all():
@@ -98,21 +75,98 @@ def run_portfolio_backtest(
         raise ValueError("当前组合引擎只支持非负权重，不支持做空。")
     if (desired.sum(axis=1) > 1.0 + 1e-8).any():
         raise ValueError("组合总权重不能超过 100%，当前版本不支持杠杆。")
-    desired = desired.clip(lower=0.0).rename_axis("date")
 
-    positions = desired.shift(1).fillna(0.0)
-    positions.columns.name = "asset"
-    asset_returns = price_frame.pct_change(fill_method=None).fillna(0.0)
-    turnover = positions.diff().abs().sum(axis=1)
-    turnover.iloc[0] = float(positions.iloc[0].abs().sum())
+    schedule = pd.DataFrame(np.nan, index=price_index, columns=assets, dtype=float)
+    for rebalance_date, row in desired.iterrows():
+        market_position = price_index.searchsorted(rebalance_date, side="left")
+        if market_position < len(price_index):
+            schedule.iloc[market_position] = row.to_numpy(dtype=float)
 
-    cost_rate = (commission_bps + slippage_bps) / 10_000.0
-    net_returns = ((positions * asset_returns).sum(axis=1) - turnover * cost_rate).rename(
-        "portfolio_return"
+    rebalance_mask = schedule.notna().any(axis=1).rename("is_rebalance")
+    if not rebalance_mask.any():
+        raise ValueError("没有目标权重日期可以映射到价格日期。")
+    return schedule.ffill().fillna(0.0), rebalance_mask
+
+
+def run_portfolio_backtest(
+    prices: pd.DataFrame,
+    target_weights: pd.DataFrame,
+    initial_capital: float = 100_000.0,
+    commission_bps: float = 5.0,
+    slippage_bps: float = 2.0,
+) -> PortfolioResult:
+    """Backtest a long-only portfolio with natural weight drift and rebalance costs.
+
+    Each row in target_weights is a rebalance instruction. It is mapped to the
+    next available market date, then executed on the following bar. Between
+    rebalance dates, holdings drift with asset returns; they are not silently
+    reset to target weights every day. Weights are non-negative and sum to at
+    most 100%; residual capital is zero-yield cash.
+
+    Turnover cost is charged on the execution bar. The benchmark is equal-weight
+    buy-and-hold: equal initial dollar allocation with weights naturally drifting.
+    """
+    price_frame = _normalize_prices(prices)
+    if not np.isfinite(initial_capital) or initial_capital <= 0:
+        raise ValueError("初始资金必须是有限且大于 0 的数值。")
+    if (
+        not np.isfinite(commission_bps)
+        or not np.isfinite(slippage_bps)
+        or commission_bps < 0
+        or slippage_bps < 0
+    ):
+        raise ValueError("手续费和滑点必须是有限且非负数值。")
+    if target_weights is None or target_weights.empty:
+        raise ValueError("目标权重矩阵为空。")
+
+    desired, rebalance_mask = _build_rebalance_schedule(
+        target_weights, price_frame.index, price_frame.columns
     )
-    equity = ((1.0 + net_returns).cumprod() * float(initial_capital)).rename("portfolio_equity")
+    asset_returns = price_frame.pct_change(fill_method=None).fillna(0.0)
+    cost_rate = (commission_bps + slippage_bps) / 10_000.0
 
-    # Equal-dollar buy-and-hold benchmark; asset weights drift with relative returns.
+    asset_count = price_frame.shape[1]
+    current_weights = np.zeros(asset_count, dtype=float)
+    held_weights = np.zeros((len(price_frame), asset_count), dtype=float)
+    portfolio_returns = np.zeros(len(price_frame), dtype=float)
+    turnovers = np.zeros(len(price_frame), dtype=float)
+
+    for row_number, (_, daily_returns) in enumerate(asset_returns.iterrows()):
+        daily_asset_returns = daily_returns.to_numpy(dtype=float)
+        cost_fraction = 0.0
+
+        # A target observed at the previous close is executed for this bar.
+        if row_number > 0 and bool(rebalance_mask.iloc[row_number - 1]):
+            new_weights = desired.iloc[row_number - 1].to_numpy(dtype=float)
+            turnover = float(np.abs(new_weights - current_weights).sum())
+            cost_fraction = turnover * cost_rate
+            if cost_fraction >= 1.0:
+                raise ValueError("当前手续费与滑点设置会消耗全部组合权益，请降低成本参数。")
+            turnovers[row_number] = turnover
+            current_weights = new_weights
+
+        held_weights[row_number] = current_weights
+        gross_return = float(np.dot(current_weights, daily_asset_returns))
+        gross_growth = 1.0 + gross_return
+        if gross_growth <= 0:
+            raise ValueError("组合净值已归零或为负，无法继续计算权重漂移。")
+        portfolio_returns[row_number] = gross_growth * (1.0 - cost_fraction) - 1.0
+        current_weights = current_weights * (1.0 + daily_asset_returns) / gross_growth
+
+    positions = pd.DataFrame(
+        held_weights,
+        index=price_frame.index,
+        columns=price_frame.columns,
+    )
+    positions.columns.name = "asset"
+    net_returns = pd.Series(
+        portfolio_returns, index=price_frame.index, name="portfolio_return"
+    )
+    turnover = pd.Series(turnovers, index=price_frame.index, name="turnover")
+    equity = ((1.0 + net_returns).cumprod() * float(initial_capital)).rename(
+        "portfolio_equity"
+    )
+
     benchmark = (
         price_frame.div(price_frame.iloc[0]).mean(axis=1) * float(initial_capital)
     ).rename("equal_weight_buy_hold")
@@ -131,8 +185,8 @@ def run_portfolio_backtest(
         benchmark=benchmark,
         returns=net_returns,
         weights=positions,
-        target_weights=desired,
-        turnover=turnover.rename("turnover"),
+        target_weights=desired.rename_axis("date"),
+        turnover=turnover,
         drawdown=drawdown,
         metrics=metrics,
         trade_count=int(entries + exits),
