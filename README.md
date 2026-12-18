@@ -6,7 +6,7 @@
 
 ## 功能
 
-- **行情层**：Yahoo Finance 日线接入、CSV 导入、字段标准化和可重复的模拟数据。
+- **行情层**：BaoStock 沪深 A 股真实日线、Yahoo Finance 日线、CSV 导入、字段标准化和可重复的模拟数据。
 - **策略实验室**：双均线趋势、RSI 均值回归、时间序列动量、买入并持有。
 - **回测引擎**：信号下一根 bar 执行，避免同 bar 前视；根据仓位变化扣除手续费和滑点。
 - **绩效分析**：累计收益、CAGR、波动率、Sharpe、Sortino、最大回撤、Calmar、盈利日占比和盈利因子。
@@ -30,7 +30,21 @@ pip install -e ".[dev]"
 streamlit run app.py
 ```
 
-打开 Streamlit 显示的本地地址。首次启动默认使用内置模拟行情，页面会明确标注模拟数据；切换到 Yahoo Finance 可尝试加载真实历史行情，或上传自己的 CSV。
+打开 Streamlit 显示的本地地址。默认使用内置模拟行情；选择 BaoStock A股 可直接查询沪深股票至少三年以上的日线（例如 600519、000858、601318、600036、300750），选择前复权或不复权；也可用 Yahoo Finance 或上传 CSV。BaoStock 为可选依赖，需要先安装 pip install -e ".[cn-data]"。
+
+## A 股真实历史数据（BaoStock）
+
+安装数据依赖：pip install -e ".[cn-data]"。
+
+平台数据源支持 6 位沪深 A 股代码，例如 600519（贵州茅台）、000858（五粮液）、601318（中国平安）、600036（招商银行）、300750（宁德时代）。可以选择前复权（adjustflag=2）或不复权（adjustflag=3）。成交量单位为股，成交额单位为人民币元。
+
+下载可复现的真实样本（默认从 2023-01-01 到运行日）：
+
+    pip install -e ".[dev,cn-data]"
+    python scripts/fetch_a_share_history.py --start-date 2023-01-01 --output-dir data/real_a_share
+    QUANTLAB_REAL_DATA_DIR=data/real_a_share pytest tests/test_real_data.py
+
+下载器保存每只股票的前复权和不复权日线、沪深 300 指数日线，以及包含提供方、复权标记、行数、起止日期和文件 SHA-256 的 manifest。GitHub Actions 会定期抓取真实行情、运行集成测试，并保留下载数据为 Actions artifact。BaoStock 前复权因子/口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。当前示例股票池是用于验证数据管线的固定样本，不代表无幸存者偏差的全市场股票池。
 
 ## CSV 格式
 

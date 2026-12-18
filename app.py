@@ -7,7 +7,12 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from quantlab.data import load_yahoo_data, make_demo_data, normalize_ohlcv
+from quantlab.data import (
+    load_baostock_data,
+    load_yahoo_data,
+    make_demo_data,
+    normalize_ohlcv,
+)
 from quantlab.engine import run_backtest
 from quantlab.portfolio import run_portfolio_backtest
 from quantlab.risk import risk_summary, rolling_risk_frame
@@ -32,14 +37,35 @@ st.caption("从行情数据、策略假设到可复现回测与风险诊断。�
 
 with st.sidebar:
     st.header("研究配置")
-    data_source = st.radio("行情来源", ["Yahoo Finance", "内置模拟数据", "上传 CSV"], index=1)
-    symbol = st.text_input("标的代码 / 数据标签", value="DEMO").strip().upper()
-    if data_source == "Yahoo Finance":
+    data_source = st.radio(
+        "行情来源",
+        ["BaoStock A股", "Yahoo Finance", "内置模拟数据", "上传 CSV"],
+        index=2,
+    )
+    default_symbol = (
+        "600519" if data_source == "BaoStock A股"
+        else "600519.SS" if data_source == "Yahoo Finance"
+        else "DEMO"
+    )
+    symbol = st.text_input(
+        "证券代码 / 数据标签",
+        value=default_symbol,
+        help="BaoStock 输入 6 位 A 股代码，如 600519；Yahoo 输入交易代码，如 600519.SS。",
+    ).strip().upper()
+    if data_source in {"Yahoo Finance", "BaoStock A股"}:
         today = date.today()
-        start_date = st.date_input("开始日期", value=today - timedelta(days=365 * 5))
-        end_date = st.date_input("结束日期（不含）", value=today)
+        start_date = st.date_input("开始日期", value=today - timedelta(days=365 * 4))
+        end_date = st.date_input(
+            "结束日期（不含）" if data_source == "Yahoo Finance" else "结束日期（含）",
+            value=today,
+        )
     else:
         start_date = end_date = None
+    adjustflag = "2"
+    if data_source == "BaoStock A股":
+        adjustment_label = st.selectbox("价格复权口径", ["前复权（推荐）", "不复权"])
+        adjustflag = "2" if adjustment_label == "前复权（推荐）" else "3"
+        st.caption("数据源：BaoStock · 沪深 A 股日线 · 成交量单位为股")
     uploaded_file = None
     if data_source == "上传 CSV":
         uploaded_file = st.file_uploader("上传日线 CSV", type=["csv"])
@@ -75,12 +101,26 @@ def get_yahoo(symbol_value: str, start_value: date, end_value: date) -> pd.DataF
 
 
 @st.cache_data(show_spinner=False)
+def get_baostock(
+    symbol_value: str,
+    start_value: date,
+    end_value: date,
+    adjustment_value: str,
+) -> pd.DataFrame:
+    return load_baostock_data(
+        symbol_value,
+        start_value.isoformat(),
+        end_value.isoformat(),
+        adjustment_value,
+    )
+
+
+@st.cache_data(show_spinner=False)
 def get_demo(symbol_value: str) -> pd.DataFrame:
     return make_demo_data(symbol=symbol_value)
 
 
-
-if data_source == "Yahoo Finance" and start_date >= end_date:
+if data_source in {"Yahoo Finance", "BaoStock A股"} and start_date >= end_date:
     st.error("开始日期必须早于结束日期。")
     st.stop()
 
@@ -88,7 +128,11 @@ try:
     with st.spinner("正在准备行情数据…"):
         if data_source == "Yahoo Finance":
             market_data = get_yahoo(symbol, start_date, end_date)
-            source_label = "Yahoo Finance · 调整后日线"
+            source_label = "Yahoo Finance · 自动调整日线"
+        elif data_source == "BaoStock A股":
+            market_data = get_baostock(symbol, start_date, end_date, adjustflag)
+            adjustment_name = "前复权" if adjustflag == "2" else "不复权"
+            source_label = f"BaoStock · {symbol} · {adjustment_name}日线"
         elif data_source == "上传 CSV":
             if uploaded_file is None:
                 st.info("请在左侧上传 CSV。CSV 至少需要 Date 与 Close 列。")
@@ -127,8 +171,8 @@ except (ValueError, KeyError, TypeError) as error:
 
 if data_source == "内置模拟数据":
     st.warning("当前使用的是可重复生成的模拟数据，仅用于验证平台功能，不代表真实行情或可交易结果。")
-elif data_source == "Yahoo Finance":
-    st.caption(f"数据源：{source_label} · {symbol}")
+elif data_source in {"Yahoo Finance", "BaoStock A股"}:
+    st.caption(f"数据源：{source_label} · {market_data.index.min().date()} 至 {market_data.index.max().date()} · {len(market_data):,} 根日线")
 else:
     st.caption(f"数据源：{source_label}")
 

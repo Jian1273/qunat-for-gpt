@@ -98,6 +98,79 @@ def load_yahoo_data(symbol: str, start: str, end: str) -> pd.DataFrame:
     return normalize_ohlcv(frame)
 
 
+def load_baostock_data(
+    symbol: str,
+    start: str,
+    end: str,
+    adjustflag: str = "2",
+) -> pd.DataFrame:
+    """Load real A-share daily bars from BaoStock.
+
+    adjustflag='2' requests forward-adjusted prices; '3' requests raw prices.
+    BaoStock volume is in shares and amount is in CNY. Install the optional
+    connector using pip install -e ".[cn-data]".
+    """
+    code = symbol.strip().lower()
+    if not code:
+        raise ValueError("请输入 A 股代码，例如 600519、000858 或 sh.600519。")
+    if "." not in code:
+        if len(code) != 6 or not code.isdigit():
+            raise ValueError("A 股代码必须是 6 位数字，也可使用 sh.600519 / sz.000858 格式。")
+        code = ("sh." if code.startswith(("5", "6", "9")) else "sz.") + code
+    if not code.startswith(("sh.", "sz.")):
+        raise ValueError("当前 BaoStock 接入支持沪深 A 股代码。")
+    if adjustflag not in {"2", "3"}:
+        raise ValueError("复权口径仅支持前复权（2）或不复权（3）。")
+    if pd.Timestamp(start) >= pd.Timestamp(end):
+        raise ValueError("开始日期必须早于结束日期。")
+
+    try:
+        import baostock as bs
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise RuntimeError(
+            '缺少 baostock，请运行 pip install -e ".[cn-data]" 安装 A 股数据依赖。'
+        ) from exc
+
+    fields = (
+        "date,code,open,high,low,close,preclose,volume,amount,"
+        "adjustflag,turn,tradestatus,pctChg,isST"
+    )
+    logged_in = False
+    try:
+        login = bs.login()
+        if login.error_code != "0":
+            raise RuntimeError(f"BaoStock 登录失败：{login.error_code} {login.error_msg}")
+        logged_in = True
+        response = bs.query_history_k_data_plus(
+            code,
+            fields,
+            start_date=start,
+            end_date=end,
+            frequency="d",
+            adjustflag=adjustflag,
+        )
+        if response.error_code != "0":
+            raise RuntimeError(
+                f"BaoStock 行情请求失败：{response.error_code} {response.error_msg}"
+            )
+        records = []
+        while response.next():
+            records.append(response.get_row_data())
+        frame = pd.DataFrame(records, columns=response.fields)
+        if frame.empty:
+            raise ValueError(f"{code} 在 {start} 至 {end} 没有返回行情数据。")
+        frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+        normalized = normalize_ohlcv(frame)
+        normalized.attrs["provider"] = "BaoStock"
+        normalized.attrs["symbol"] = code
+        normalized.attrs["adjustment"] = "前复权" if adjustflag == "2" else "不复权"
+        normalized.attrs["volume_unit"] = "shares"
+        return normalized
+    finally:
+        if logged_in:
+            bs.logout()
+
+
 def make_demo_data(
     symbol: str = "DEMO",
     periods: int = 900,
