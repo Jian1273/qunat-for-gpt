@@ -14,6 +14,7 @@ from quantlab.tdx_universe import (
     list_tdx_jobs,
     load_tdx_universe,
     save_tdx_universe,
+    retry_failed_tdx_job,
 )
 
 st.set_page_config(page_title="QuantLab | 数据中心", page_icon="🗂️", layout="wide")
@@ -125,5 +126,20 @@ with tab_status:
         st.dataframe(summary, use_container_width=True, hide_index=True)
         with st.expander("查看最近任务详情"):
             st.json(jobs[0])
+        if jobs[0].get("failed", 0) > 0:
+            if st.button("重试最近任务中的失败文件", type="primary"):
+                try:
+                    universe_arg = universe_path if universe_path.exists() else None
+                    retry_report = retry_failed_tdx_job(
+                        store_dir,
+                        jobs[0]["job_id"],
+                        universe=universe_arg,
+                    )
+                    st.success(
+                        f"重试完成：成功 {retry_report['succeeded']} / {retry_report['total']}"
+                    )
+                    st.json(retry_report)
+                except Exception as exc:
+                    st.error(f"重试失败：{exc}")
     else:
         st.caption("暂无批量导入任务记录。")
