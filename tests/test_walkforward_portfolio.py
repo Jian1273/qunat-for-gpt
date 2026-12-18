@@ -23,7 +23,7 @@ def test_portfolio_positions_apply_on_next_bar():
 def test_portfolio_charges_rebalance_for_natural_weight_drift():
     index = pd.bdate_range("2024-01-01", periods=3)
     prices = pd.DataFrame(
-        {"AAA": [100, 110, 110], "BBB": [100, 100, 100]},
+        {"AAA": [100, 100, 110], "BBB": [100, 100, 100]},
         index=index,
     )
     equal_weights = pd.DataFrame(
@@ -47,7 +47,7 @@ def test_portfolio_charges_rebalance_for_natural_weight_drift():
 def test_portfolio_forward_fills_weights_between_explicit_rebalance_dates():
     index = pd.bdate_range("2024-01-01", periods=4)
     prices = pd.DataFrame(
-        {"AAA": [100, 110, 110, 110], "BBB": [100, 100, 100, 100]},
+        {"AAA": [100, 100, 110, 110], "BBB": [100, 100, 100, 100]},
         index=index,
     )
     weights = pd.DataFrame(
