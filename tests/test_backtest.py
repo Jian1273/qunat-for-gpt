@@ -1,0 +1,48 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from quantlab.data import make_demo_data, normalize_ohlcv
+from quantlab.engine import run_backtest
+from quantlab.strategies import generate_signal
+
+
+def test_signal_executes_on_next_bar_not_same_bar():
+    index = pd.bdate_range("2024-01-01", periods=5)
+    close = pd.Series([100, 100, 110, 110, 110], index=index)
+    data = pd.DataFrame({"close": close}, index=index)
+    signal = pd.Series([0, 1, 1, 1, 1], index=index)
+
+    result = run_backtest(data, signal, commission_bps=0, slippage_bps=0)
+
+    assert result.positions.iloc[0] == 0
+    assert result.positions.iloc[1] == 0
+    assert result.positions.iloc[2] == 1
+    assert result.returns.iloc[2] == pytest.approx(0.10)
+
+
+def test_trading_costs_reduce_equity():
+    data = make_demo_data(periods=100)
+    signal = pd.Series(1.0, index=data.index)
+    free = run_backtest(data, signal, commission_bps=0, slippage_bps=0)
+    charged = run_backtest(data, signal, commission_bps=10, slippage_bps=5)
+    assert charged.equity.iloc[-1] < free.equity.iloc[-1]
+
+
+def test_buy_and_hold_signal_is_bounded():
+    data = make_demo_data(periods=50)
+    signal = generate_signal(data, "buy_hold")
+    assert signal.min() == 1.0
+    assert signal.max() == 1.0
+
+
+def test_invalid_capital_is_rejected():
+    data = make_demo_data(periods=30)
+    signal = pd.Series(1.0, index=data.index)
+    with pytest.raises(ValueError):
+        run_backtest(data, signal, initial_capital=0)
+
+
+def test_normalize_rejects_missing_close():
+    with pytest.raises(ValueError):
+        normalize_ohlcv(pd.DataFrame({"open": [1, 2]}))
