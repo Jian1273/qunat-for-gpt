@@ -200,7 +200,8 @@ def list_tdx_instruments(data_dir: str | Path | None = None) -> list[dict[str, A
         if not (store_dir / file_name).exists():
             continue
         item = dict(entry)
-        item["code"] = code
+        item.setdefault("code", code.split(".")[1] if code.count(".") == 2 else code)
+        item.setdefault("instrument_id", code)
         instruments.append(item)
     return instruments
 
@@ -297,7 +298,8 @@ def upsert_tdx_bars(
     # Immutable point-in-time copy of every successful dataset state.
     version_dir = store_dir / "versions" / instrument_id
     version_dir.mkdir(parents=True, exist_ok=True)
-    version_name = f"{now.replace(chr(58), chr(45))}-{entry[chr(115)+chr(104)+chr(97)+chr(50)+chr(53)+chr(54)][:12]}.csv"
+    version_stamp = now.replace(":", "-")
+    version_name = f"{version_stamp}-{entry['sha256'][:12]}.csv"
     version_path = version_dir / version_name
     version_tmp = version_path.with_suffix(".csv.tmp")
     version_tmp.write_bytes(path.read_bytes())
