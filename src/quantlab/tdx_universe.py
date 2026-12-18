@@ -162,6 +162,9 @@ def ingest_tdx_payload_batch(
         path for path in payload_root.iterdir()
         if path.is_file() and path.suffix.lower() in {".json", ".txt"}
     )
+    if not files:
+        raise ValueError("payload 目录中没有 .json 或 .txt 文件。")
+
     job_id = uuid.uuid4().hex
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
     items: list[dict[str, Any]] = []
