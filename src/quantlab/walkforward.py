@@ -46,11 +46,15 @@ def _equity_with_anchor(
     returns: pd.Series,
     initial_capital: float,
     anchor_date: pd.Timestamp,
+    end_dates: pd.DatetimeIndex,
 ) -> pd.Series:
+    """Build equity path with an initial mark and returns indexed by period end."""
+    if len(returns) != len(end_dates):
+        raise ValueError("收益序列与区间结束日期数量不一致。")
     values = np.concatenate(
         [[float(initial_capital)], float(initial_capital) * (1.0 + returns).cumprod().to_numpy()]
     )
-    index = pd.DatetimeIndex([anchor_date, *returns.index])
+    index = pd.DatetimeIndex([anchor_date, *end_dates])
     return pd.Series(values, index=index, name="equity")
 
 
@@ -68,20 +72,16 @@ def run_walk_forward(
     """Select parameters on each rolling train window and trade the next test window.
 
     Test windows are adjacent and non-overlapping. Parameters are selected using
-    only the preceding train window. The selected strategy's close-time target
-    exposure is recalculated through the test window, shifted one bar by the
-    common backtest engine, and stitched into a single position path. This keeps
-    turnover costs at parameter-change boundaries instead of resetting each fold.
-
-    The engine uses next-open to next-open returns from OHLC bars; it remains a
-    daily research approximation and does not model opening-auction fills,
-    intraday execution, or market impact.
+    only the preceding train window. Signals calculated at each close are applied
+    at the next open; OOS returns are marked at the following open and stitched
+    into one continuous path. Position and turnover history remain continuous
+    across parameter-update boundaries.
     """
     bars = normalize_ohlcv(data)
     if train_size < 30 or test_size < 2:
         raise ValueError("train_size 至少为 30，test_size 至少为 2。")
-    if len(bars) < train_size + test_size:
-        raise ValueError("样本长度不足，至少需要 train_size + test_size 根日线。")
+    if len(bars) < train_size + test_size + 1:
+        raise ValueError("样本长度不足，至少需要 train_size + test_size + 1 根日线。")
     if initial_capital <= 0:
         raise ValueError("初始资金必须大于 0。")
     if commission_bps < 0 or slippage_bps < 0:
@@ -92,9 +92,9 @@ def run_walk_forward(
     candidates = _parameter_candidates(param_grid or {})
     target = pd.Series(np.nan, index=bars.index, dtype=float, name="target_exposure")
     fold_records: list[dict[str, object]] = []
-    test_dates: list[pd.Timestamp] = []
+    test_start_dates: list[pd.Timestamp] = []
 
-    for test_start in range(train_size, len(bars) - test_size + 1, test_size):
+    for test_start in range(train_size, len(bars) - test_size, test_size):
         train_start = test_start - train_size
         test_end = test_start + test_size
         train = bars.iloc[train_start:test_start]
@@ -124,13 +124,13 @@ def run_walk_forward(
         if best_params is None:
             raise ValueError("当前训练窗口没有有效参数组合，请检查策略和参数网格。")
 
-        # Include the entire train context plus the test window. The signal at
-        # the final train bar is the decision used for the first test-bar return.
+        # The close signal immediately before the first test open is part of the
+        # training context and determines the first OOS position.
         context = bars.iloc[train_start:test_end]
         context_signal = generate_signal(context, strategy, best_params)
         decision_dates = bars.index[test_start - 1 : test_end]
         target.loc[decision_dates] = context_signal.reindex(decision_dates).to_numpy()
-        test_dates.extend(test_index.tolist())
+        test_start_dates.extend(test_index.tolist())
 
         fold_records.append(
             {
@@ -151,33 +151,45 @@ def run_walk_forward(
         slippage_bps=slippage_bps,
     )
 
-    oos_index = pd.DatetimeIndex(test_dates)
-    oos_returns = stitched.returns.reindex(oos_index).rename("oos_return")
-    oos_positions = stitched.positions.reindex(oos_index).rename("position")
+    oos_start_index = pd.DatetimeIndex(test_start_dates)
+    start_positions = bars.index.get_indexer(oos_start_index)
+    if (start_positions < 0).any() or (start_positions + 1 >= len(bars)).any():
+        raise ValueError("OOS 样本缺少下一交易日开盘价，无法计算完整持有收益。")
+    oos_end_index = bars.index[start_positions + 1]
+    oos_returns = stitched.returns.reindex(oos_end_index).rename("oos_return")
+    oos_positions = stitched.positions.reindex(oos_start_index).rename("position")
     oos_equity = _equity_with_anchor(
         oos_returns,
         initial_capital,
-        bars.index[bars.index.get_loc(oos_index[0]) - 1],
+        oos_start_index[0],
+        oos_end_index,
     )
 
     benchmark_returns = (
-        bars["open"].shift(-1).div(bars["open"]).sub(1.0).fillna(0.0).reindex(oos_index)
-    )
+        bars["open"].pct_change(fill_method=None).reindex(oos_end_index)
+    ).rename("benchmark_return")
     benchmark_equity = _equity_with_anchor(
         benchmark_returns,
         initial_capital,
-        bars.index[bars.index.get_loc(oos_index[0]) - 1],
+        oos_start_index[0],
+        oos_end_index,
     ).rename("benchmark_equity")
 
     records = pd.DataFrame(fold_records)
     for row_index, row in records.iterrows():
-        fold_index = bars.loc[
+        fold_starts = bars.loc[
             (bars.index >= pd.Timestamp(row["test_start"]))
             & (bars.index <= pd.Timestamp(row["test_end"]))
         ].index
-        fold_returns = oos_returns.reindex(fold_index)
-        anchor = bars.index[bars.index.get_loc(fold_index[0]) - 1]
-        fold_equity = _equity_with_anchor(fold_returns, initial_capital, anchor)
+        fold_positions = bars.index.get_indexer(fold_starts)
+        fold_end_dates = bars.index[fold_positions + 1]
+        fold_returns = oos_returns.reindex(fold_end_dates)
+        fold_equity = _equity_with_anchor(
+            fold_returns,
+            initial_capital,
+            fold_starts[0],
+            fold_end_dates,
+        )
         fold_metrics = performance_metrics(fold_equity, fold_returns)
         records.loc[row_index, "test_return"] = fold_metrics["total_return"]
         records.loc[row_index, "test_sharpe"] = fold_metrics["sharpe"]
@@ -189,7 +201,7 @@ def run_walk_forward(
         equity=oos_equity,
         benchmark_equity=benchmark_equity,
         positions=oos_positions,
-        target_exposure=target.reindex(oos_index).rename("target_exposure"),
+        target_exposure=target.reindex(oos_start_index).rename("target_exposure"),
         metrics=performance_metrics(oos_equity, oos_returns),
         benchmark_metrics=performance_metrics(benchmark_equity, benchmark_returns),
     )
