@@ -240,11 +240,14 @@ def upsert_tdx_bars(
     path = store_dir / file_name
     manifest = _read_manifest(store_dir)
     previous_entry = dict(manifest["symbols"].get(instrument_id, {}))
+    legacy_path = None
     if not previous_entry and exchange_key:
         legacy = manifest["symbols"].get(symbol)
         if legacy and legacy.get("exchange", exchange_key) == exchange_key:
             previous_entry = dict(legacy)
-    previous = _read_store_file(path) if path.exists() else None
+            legacy_path = store_dir / str(legacy.get("file", f"{symbol}.csv"))
+    previous_source = path if path.exists() else legacy_path
+    previous = _read_store_file(previous_source) if previous_source and previous_source.exists() else None
 
     if previous is None:
         mode = "initialized"
