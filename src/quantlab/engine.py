@@ -31,8 +31,10 @@ def run_backtest(
 ) -> BacktestResult:
     """Backtest a target-exposure series; decisions execute at the next bar.
 
-    The daily close-to-close return for bar t is earned by the position decided
-    at t-1. Turnover costs are charged when that position changes. The model is
+    A signal computed after close t is shifted to the next bar and is active from
+    that bar's open. It earns the open-to-next-open return, so an overnight gap
+    before the entry open is never credited to the new position. Turnover costs
+    are charged on the bar where the shifted position changes. The model is
     long-only and does not model borrow, funding, intraday fills, or market impact.
     """
     bars = normalize_ohlcv(data)
@@ -43,7 +45,9 @@ def run_backtest(
 
     aligned_signal = signal.reindex(bars.index).ffill().fillna(0.0).clip(0.0, 1.0)
     positions = aligned_signal.shift(1).fillna(0.0).rename("position")
-    price_returns = bars["close"].pct_change().fillna(0.0)
+    price_returns = (
+        bars["open"].shift(-1).div(bars["open"]).sub(1.0).fillna(0.0)
+    )
     turnover = positions.diff().abs()
     turnover.iloc[0] = abs(float(positions.iloc[0]))
     cost_rate = (commission_bps + slippage_bps) / 10_000.0
