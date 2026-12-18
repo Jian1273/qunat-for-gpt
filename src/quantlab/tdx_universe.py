@@ -60,13 +60,6 @@ def load_tdx_universe(source: str | Path | pd.DataFrame) -> pd.DataFrame:
         duplicates = result.loc[result["instrument_id"].duplicated(False), "instrument_id"]
         raise ValueError(f"证券清单存在重复 instrument_id：{', '.join(duplicates.tolist())}")
 
-    code_counts = result.groupby("code")["instrument_id"].nunique()
-    collisions = code_counts[code_counts > 1].index.tolist()
-    if collisions:
-        raise ValueError(
-            "当前行情快照仍以六位代码作为文件键，以下代码存在跨市场/资产类别冲突，"
-            f"已拒绝导入以避免覆盖：{', '.join(collisions)}"
-        )
     return result.sort_values(["exchange", "code"]).reset_index(drop=True)
 
 
@@ -112,7 +105,7 @@ def build_tdx_coverage_report(
     symbols = manifest.get("symbols", {})
     records = []
     for item in selected.to_dict("records"):
-        entry = symbols.get(item["code"], {})
+        entry = symbols.get(item["instrument_id"], {}) or symbols.get(item["code"], {})
         file_path = root / str(entry.get("file", f"{item['code']}.csv"))
         available = bool(entry) and file_path.exists()
         records.append({
@@ -181,6 +174,8 @@ def ingest_tdx_payload_batch(
                 raw_payload,
                 code=code,
                 name=instrument["name"] if instrument else None,
+                exchange=instrument["exchange"] if instrument else None,
+                asset_type=instrument["asset_type"] if instrument else None,
                 setcode=instrument["setcode"] if instrument and instrument["setcode"] else None,
                 adjustment=adjustment,
                 data_dir=store_root,
