@@ -73,8 +73,9 @@ def run_walk_forward(
     common backtest engine, and stitched into a single position path. This keeps
     turnover costs at parameter-change boundaries instead of resetting each fold.
 
-    The engine remains a daily close-to-close research approximation; it does not
-    model opening-auction fills, intraday execution, or market impact.
+    The engine uses next-open to next-open returns from OHLC bars; it remains a
+    daily research approximation and does not model opening-auction fills,
+    intraday execution, or market impact.
     """
     bars = normalize_ohlcv(data)
     if train_size < 30 or test_size < 2:
