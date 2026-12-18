@@ -43,8 +43,9 @@ streamlit run app.py
     pip install -e ".[dev,cn-data]"
     python scripts/fetch_a_share_history.py --start-date 2023-01-01 --output-dir data/real_a_share
     QUANTLAB_REAL_DATA_DIR=data/real_a_share pytest tests/test_real_data.py
+    python scripts/analyze_a_share_backtests.py --data-dir data/real_a_share --output data/real_a_share/backtest_report.json
 
-下载器保存每只股票的前复权和不复权日线、沪深 300 指数日线，以及包含提供方、复权标记、行数、起止日期和文件 SHA-256 的 manifest。GitHub Actions 会定期（工作日 UTC 09:15）抓取真实行情，也可手动触发；每次下载后运行真实行情集成测试，并保留数据为 30 天有效的 Actions artifact。代码 push / PR 的真实数据验证由主 CI 单独执行，避免重复请求行情服务。BaoStock 前复权因子/口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。当前示例股票池是用于验证数据管线的固定样本，不代表无幸存者偏差的全市场股票池。
+下载器保存每只股票的前复权和不复权日线、沪深 300 指数日线，以及包含提供方、复权标记、行数、起止日期和文件 SHA-256 的 manifest。实测报告包括贵州茅台的买入持有、双均线、RSI、动量策略，滚动样本外 Walk-forward，五只股票月度等权组合和沪深 300 基准。GitHub Actions 会定期（工作日 UTC 09:15）抓取真实行情，也可手动触发；每次下载后运行真实行情集成测试、生成 JSON 绩效报告，并保留行情与报告为 30 天有效的 Actions artifact。代码 push / PR 的真实数据验证由主 CI 单独执行，避免重复请求行情服务。BaoStock 前复权因子/口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。当前示例股票池是用于验证数据管线的固定样本，不代表无幸存者偏差的全市场股票池。
 
 ## CSV 格式
 
