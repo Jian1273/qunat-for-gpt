@@ -87,7 +87,7 @@ def test_portfolio_rejects_leverage_and_short_weights():
 
 
 def test_walk_forward_returns_only_non_overlapping_future_windows():
-    data = make_demo_data(periods=240, seed=11)
+    data = make_demo_data(periods=241, seed=11)
     result = run_walk_forward(
         data,
         strategy="momentum",
@@ -99,13 +99,16 @@ def test_walk_forward_returns_only_non_overlapping_future_windows():
     assert len(result.folds) == 4
     assert len(result.returns) == 120
     assert result.returns.index.is_unique
-    assert result.returns.index[0] == data.index[120]
+    assert result.positions.index[0] == data.index[120]
+    assert result.returns.index[0] == data.index[121]
     assert result.returns.index[-1] == data.index[-1]
+    assert result.equity.index[0] == data.index[120]
+    assert result.equity.index[-1] == data.index[-1]
     assert result.equity.iloc[-1] > 0
 
 
 def test_walk_forward_parameter_selection_does_not_see_first_test_window():
-    data = make_demo_data(periods=240, seed=19)
+    data = make_demo_data(periods=241, seed=19)
     changed = data.copy()
     future_mask = changed.index >= data.index[120]
     changed.loc[future_mask, ["open", "high", "low", "close"]] *= 1.7
