@@ -261,6 +261,8 @@ def test_same_six_digit_code_can_be_stored_for_multiple_markets(tmp_path):
     ).iloc[-1]["close"] == pytest.approx(25.0)
     with pytest.raises(ValueError, match="多个证券"):
         load_tdx_data("600519", data_dir=tmp_path)
+    with pytest.raises(ValueError, match="必须同时指定"):
+        upsert_tdx_bars("600519", sh_bars, data_dir=tmp_path)
 
 
 def test_compound_key_update_migrates_legacy_code_only_snapshot(tmp_path):
