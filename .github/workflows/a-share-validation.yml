@@ -9,29 +9,6 @@ on:
         default: "2023-01-01"
   schedule:
     - cron: "15 9 * * 1-5"
-  push:
-    branches: ["main", "feat/**"]
-    paths:
-      - "scripts/fetch_a_share_history.py"
-      - "tests/test_real_data.py"
-      - "src/quantlab/data.py"
-      - "src/quantlab/engine.py"
-      - "src/quantlab/portfolio.py"
-      - "src/quantlab/walkforward.py"
-      - "pyproject.toml"
-      - ".github/workflows/a-share-validation.yml"
-  pull_request:
-    branches: ["main"]
-    paths:
-      - "scripts/fetch_a_share_history.py"
-      - "tests/test_real_data.py"
-      - "src/quantlab/data.py"
-      - "src/quantlab/engine.py"
-      - "src/quantlab/portfolio.py"
-      - "src/quantlab/walkforward.py"
-      - "pyproject.toml"
-      - ".github/workflows/a-share-validation.yml"
-
 permissions:
   contents: read
 
