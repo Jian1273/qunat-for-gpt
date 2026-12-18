@@ -1,0 +1,101 @@
+"""Tests for full-market TDX universe validation and batch ingestion."""
+import json
+
+import pandas as pd
+import pytest
+
+from quantlab.tdx_universe import (
+    build_tdx_coverage_report,
+    ingest_tdx_payload_batch,
+    list_tdx_jobs,
+    load_tdx_universe,
+    save_tdx_universe,
+)
+
+
+def _payload(code: str, name: str) -> str:
+    return json.dumps({
+        "Code": code,
+        "AttachInfo": {"Name": name},
+        "Rows": [{
+            "Data": "20261217",
+            "Open": 10,
+            "High": 11,
+            "Low": 9,
+            "Close": 10.5,
+            "Volume": 1000,
+            "Amount": 10000,
+        }],
+    }, ensure_ascii=False)
+
+
+def test_universe_requires_exchange_asset_type_and_unique_codes():
+    valid = pd.DataFrame([
+        {"code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"},
+        {"code": "000858", "name": "五粮液", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    result = load_tdx_universe(valid)
+    assert result["instrument_id"].tolist() == [
+        "SH.600519.stock",
+        "SZ.000858.stock",
+    ]
+
+    duplicate_code = pd.concat([
+        valid,
+        pd.DataFrame([{
+            "code": "600519", "name": "重复代码", "exchange": "SZ", "asset_type": "bond"
+        }]),
+    ], ignore_index=True)
+    with pytest.raises(ValueError, match="冲突"):
+        load_tdx_universe(duplicate_code)
+
+
+def test_universe_rejects_missing_fields_and_duplicate_instrument():
+    with pytest.raises(ValueError, match="缺少必要字段"):
+        load_tdx_universe(pd.DataFrame([{"code": "600519"}]))
+
+    duplicated = pd.DataFrame([
+        {"code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"},
+        {"code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"},
+    ])
+    with pytest.raises(ValueError, match="重复"):
+        load_tdx_universe(duplicated)
+
+
+def test_batch_ingest_isolates_failures_and_persists_job(tmp_path):
+    payload_dir = tmp_path / "payloads"
+    payload_dir.mkdir()
+    (payload_dir / "600519.json").write_text(_payload("600519", "贵州茅台"), encoding="utf-8")
+    (payload_dir / "bad.txt").write_text("not a connector payload", encoding="utf-8")
+    universe = pd.DataFrame([{
+        "code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"
+    }])
+
+    report = ingest_tdx_payload_batch(
+        payload_dir, tmp_path / "store", universe=universe
+    )
+    assert report["status"] == "partial"
+    assert report["total"] == 2
+    assert report["succeeded"] == 1
+    assert report["failed"] == 1
+    assert len(list_tdx_jobs(tmp_path / "store")) == 1
+    assert (tmp_path / "store" / "600519.csv").exists()
+
+
+def test_coverage_report_compares_universe_with_local_snapshots(tmp_path):
+    payload_dir = tmp_path / "payloads"
+    payload_dir.mkdir()
+    (payload_dir / "600519.json").write_text(_payload("600519", "贵州茅台"), encoding="utf-8")
+    universe = pd.DataFrame([
+        {"code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"},
+        {"code": "000858", "name": "五粮液", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    store_dir = tmp_path / "store"
+    save_tdx_universe(universe, store_dir)
+    ingest_tdx_payload_batch(payload_dir, store_dir, universe=universe)
+
+    report = build_tdx_coverage_report(store_dir)
+    assert report["universe_count"] == 2
+    assert report["available_count"] == 1
+    assert report["missing_count"] == 1
+    assert report["coverage_ratio"] == pytest.approx(0.5)
