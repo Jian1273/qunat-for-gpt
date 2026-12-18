@@ -245,6 +245,13 @@ def upsert_tdx_bars(
     file_name = f"{instrument_id}.csv"
     path = store_dir / file_name
     manifest = _read_manifest(store_dir)
+    if not exchange_key and any(
+        key != symbol and item.get("code", key) == symbol
+        for key, item in manifest["symbols"].items()
+    ):
+        raise ValueError(
+            f"{symbol} 已存在复合证券身份，请同时指定 exchange 和 asset_type 后再更新。"
+        )
     previous_entry = dict(manifest["symbols"].get(instrument_id, {}))
     legacy_path = None
     if not previous_entry and exchange_key:
@@ -327,7 +334,13 @@ def upsert_tdx_bars(
     manifest.update(
         {
             "provider": PROVIDER_NAME,
-            "identity_schema": "exchange.code.asset_type" if exchange_key else manifest.get("identity_schema", "legacy.code"),
+            "identity_schema": (
+                "exchange.code.asset_type"
+                if exchange_key and not any(key == symbol for key in manifest["symbols"])
+                else "legacy.code"
+                if not exchange_key and not any("." in key for key in manifest["symbols"])
+                else "mixed"
+            ),
             "source": SOURCE_ENDPOINT,
             "schema_version": SCHEMA_VERSION,
             "volume_unit": VOLUME_UNIT_NOTE,
