@@ -200,3 +200,37 @@ def test_bundled_tdx_snapshot_is_ready_for_the_workbench():
     assert (bars["high"] >= bars[["open", "close"]].max(axis=1)).all()
     assert (bars["low"] <= bars[["open", "close"]].min(axis=1)).all()
     assert bars.attrs["provider"] == "通达信连接器"
+
+
+
+def test_compound_instrument_identity_and_immutable_versions(tmp_path):
+    bars = parse_kline_payload(
+        _payload([_row("20260105", 1500.0)])
+    )[0]
+    first = upsert_tdx_bars(
+        "600519", bars, name="贵州茅台", exchange="SH", asset_type="stock",
+        data_dir=tmp_path, timestamp="2026-01-05T16:00:00+08:00",
+    )
+    second_bars = parse_kline_payload(
+        _payload([_row("20260105", 1510.0)])
+    )[0]
+    second = upsert_tdx_bars(
+        "600519", second_bars, name="贵州茅台", exchange="SH", asset_type="stock",
+        data_dir=tmp_path, timestamp="2026-01-06T16:00:00+08:00",
+    )
+    assert first["instrument_id"] == "SH.600519.stock"
+    assert second["rows_updated"] == 1
+    assert len(second["versions"]) == 2
+    assert (tmp_path / second["versions"][0]).exists()
+    assert (tmp_path / second["versions"][1]).exists()
+
+    latest = load_tdx_data("600519", exchange="SH", asset_type="stock", data_dir=tmp_path)
+    historical = load_tdx_data(
+        "600519", exchange="SH", asset_type="stock", data_dir=tmp_path,
+        version=Path(first["versions"][0]).name,
+    )
+    assert latest.iloc[-1]["close"] == pytest.approx(1510.0)
+    assert historical.iloc[-1]["close"] == pytest.approx(1500.0)
+
+    with pytest.raises(ValueError, match="多个证券"):
+        load_tdx_data("600519", data_dir=tmp_path)
