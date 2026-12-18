@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import math
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -81,7 +81,7 @@ def main() -> int:
             "parameters": params,
             "metrics": finite_metrics(result.metrics),
             "trade_count": result.trade_count,
-            "return_observations": int(len(result.returns)),
+            "return_observations": len(result.returns),
             "start_date": result.equity.index[0].date().isoformat(),
             "end_date": result.equity.index[-1].date().isoformat(),
         }
@@ -103,8 +103,8 @@ def main() -> int:
         "test_size_bars": 63,
         "metrics": finite_metrics(walk_forward.metrics),
         "benchmark_metrics": finite_metrics(walk_forward.benchmark_metrics),
-        "fold_count": int(len(walk_forward.folds)),
-        "oos_return_observations": int(len(walk_forward.returns)),
+        "fold_count": len(walk_forward.folds),
+        "oos_return_observations": len(walk_forward.returns),
         "folds": walk_forward.folds.to_dict(orient="records"),
     }
 
@@ -144,8 +144,8 @@ def main() -> int:
                 )
             }
         ),
-        "rebalance_count": int(len(rebalance_dates)),
-        "return_observations": int(len(portfolio.returns)),
+        "rebalance_count": len(rebalance_dates),
+        "return_observations": len(portfolio.returns),
         "start_date": portfolio.equity.index[0].date().isoformat(),
         "end_date": portfolio.equity.index[-1].date().isoformat(),
     }
@@ -161,7 +161,7 @@ def main() -> int:
         "symbol": "sh.000300",
         "name": "沪深300",
         "metrics": finite_metrics(csi300_result.metrics),
-        "return_observations": int(len(csi300_result.returns)),
+        "return_observations": len(csi300_result.returns),
         "start_date": csi300_result.equity.index[0].date().isoformat(),
         "end_date": csi300_result.equity.index[-1].date().isoformat(),
     }
