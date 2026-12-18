@@ -15,7 +15,6 @@ from quantlab.portfolio import run_portfolio_backtest
 from quantlab.strategies import generate_signal
 from quantlab.walkforward import run_walk_forward
 
-
 DEFAULT_DATA_DIR = pathlib.Path("data/real_a_share")
 STOCKS = {
     "600519": "贵州茅台",
