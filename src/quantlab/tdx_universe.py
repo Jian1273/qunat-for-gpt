@@ -195,7 +195,7 @@ def ingest_tdx_payload_batch(
                 "rows_added": summary["rows_added"],
                 "rows_updated": summary["rows_updated"],
             })
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate malformed payloads per security
             items.append({
                 "file": payload_path.name,
                 "status": "failed",
