@@ -58,7 +58,7 @@ with st.sidebar:
     initial_capital = st.number_input("初始资金", min_value=1_000.0, max_value=100_000_000.0, value=100_000.0, step=10_000.0)
     commission_bps = st.number_input("单边手续费（bps）", min_value=0.0, max_value=100.0, value=5.0, step=1.0)
     slippage_bps = st.number_input("单边滑点（bps）", min_value=0.0, max_value=100.0, value=2.0, step=1.0)
-    run_clicked = st.button("运行回测", type="primary", use_container_width=True)
+    st.caption("修改参数后，回测结果会自动重新计算。")
 
 
 @st.cache_data(show_spinner=False, ttl=900)
@@ -71,11 +71,6 @@ def get_demo(symbol_value: str) -> pd.DataFrame:
     return make_demo_data(symbol=symbol_value)
 
 
-if "last_run" not in st.session_state:
-    st.session_state.last_run = True
-
-if run_clicked:
-    st.session_state.last_run = True
 
 if start_date >= end_date and data_source != "内置模拟数据":
     st.error("开始日期必须早于结束日期。")
