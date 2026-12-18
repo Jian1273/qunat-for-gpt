@@ -320,6 +320,10 @@ def upsert_tdx_bars(
     os.replace(version_tmp, version_path)
     entry["versions"] = list(previous_entry.get("versions", [])) + [str(version_path.relative_to(store_dir))]
 
+    symbols = dict(manifest["symbols"])
+    if legacy_path is not None:
+        symbols.pop(symbol, None)
+    symbols[instrument_id] = entry
     manifest.update(
         {
             "provider": PROVIDER_NAME,
@@ -328,7 +332,7 @@ def upsert_tdx_bars(
             "schema_version": SCHEMA_VERSION,
             "volume_unit": VOLUME_UNIT_NOTE,
             "updated_at": now,
-            "symbols": {**manifest["symbols"], instrument_id: entry},
+            "symbols": symbols,
         }
     )
     _write_manifest(store_dir, manifest)
