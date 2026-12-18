@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 import pandas as pd
 
@@ -38,10 +39,17 @@ def run_backtest(
     long-only and does not model borrow, funding, intraday fills, or market impact.
     """
     bars = normalize_ohlcv(data)
-    if initial_capital <= 0:
-        raise ValueError("初始资金必须大于 0。")
-    if commission_bps < 0 or slippage_bps < 0:
-        raise ValueError("手续费和滑点不能为负数。")
+    if not isfinite(initial_capital) or initial_capital <= 0:
+        raise ValueError("初始资金必须是有限且大于 0 的数值。")
+    if (
+        not isfinite(commission_bps)
+        or not isfinite(slippage_bps)
+        or commission_bps < 0
+        or slippage_bps < 0
+    ):
+        raise ValueError("手续费和滑点必须是有限且非负数值。")
+    if commission_bps + slippage_bps >= 10_000:
+        raise ValueError("手续费与滑点之和必须小于 10000 bps。")
 
     aligned_signal = signal.reindex(bars.index).ffill().fillna(0.0).clip(0.0, 1.0)
     positions = aligned_signal.shift(1).fillna(0.0).rename("position")
@@ -61,7 +69,7 @@ def run_backtest(
     benchmark.name = "buy_hold_equity"
     drawdown = (equity / equity.cummax() - 1.0).rename("drawdown")
     metrics = performance_metrics(equity, net_returns)
-    metrics["benchmark_return"] = float(benchmark.iloc[-1] / benchmark.iloc[0] - 1.0)
+    metrics["benchmark_return"] = float((1.0 + benchmark_returns).prod() - 1.0)
     metrics["exposure"] = float(positions.mean())
     metrics["turnover"] = float(turnover.sum())
     trade_count = int(((positions > 0) & (positions.shift(1).fillna(0) <= 0)).sum())
