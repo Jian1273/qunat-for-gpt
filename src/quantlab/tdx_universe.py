@@ -103,9 +103,16 @@ def build_tdx_coverage_report(
         selected = load_tdx_universe(universe)
 
     symbols = manifest.get("symbols", {})
+    code_counts = selected["code"].value_counts().to_dict()
     records = []
     for item in selected.to_dict("records"):
-        entry = symbols.get(item["instrument_id"], {}) or symbols.get(item["code"], {})
+        entry = symbols.get(item["instrument_id"], {})
+        if not entry and code_counts.get(item["code"], 0) == 1:
+            entry = symbols.get(item["code"], {})
+        elif not entry:
+            legacy_entry = symbols.get(item["code"], {})
+            if legacy_entry.get("exchange") == item["exchange"]:
+                entry = legacy_entry
         file_path = root / str(entry.get("file", f"{item['code']}.csv"))
         available = bool(entry) and file_path.exists()
         records.append({
