@@ -93,7 +93,7 @@ try:
         else:
             market_data = get_demo(symbol or "DEMO")
             source_label = "内置模拟行情 · 非真实市场数据"
-except Exception as error:
+except Exception as error:  # noqa: BLE001 - provider/network errors are surfaced at the UI boundary
     st.error(f"行情加载失败：{error}")
     st.stop()
 
@@ -116,7 +116,7 @@ try:
         commission_bps=float(commission_bps),
         slippage_bps=float(slippage_bps),
     )
-except Exception as error:
+except (ValueError, KeyError, TypeError) as error:
     st.error(f"策略或回测参数错误：{error}")
     st.stop()
 
@@ -229,7 +229,7 @@ with methodology_tab:
     st.write(
         {
             "数据源": source_label,
-            "样本数量": int(len(market_data)),
+            "样本数量": len(market_data),
             "起始日期": str(market_data.index.min().date()),
             "结束日期": str(market_data.index.max().date()),
             "最新收盘价": float(market_data["close"].iloc[-1]),
