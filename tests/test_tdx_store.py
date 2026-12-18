@@ -234,3 +234,49 @@ def test_compound_instrument_identity_and_immutable_versions(tmp_path):
 
     with pytest.raises(ValueError, match="多个证券"):
         load_tdx_data("600519", data_dir=tmp_path)
+
+
+
+def test_same_six_digit_code_can_be_stored_for_multiple_markets(tmp_path):
+    sh_bars = parse_kline_payload(
+        _payload([_row("20260105", 1500.0)])
+    )[0]
+    sz_bars = parse_kline_payload(
+        _payload([_row("20260105", 25.0)])
+    )[0]
+    upsert_tdx_bars(
+        "600519", sh_bars, exchange="SH", asset_type="stock", data_dir=tmp_path
+    )
+    upsert_tdx_bars(
+        "600519", sz_bars, exchange="SZ", asset_type="bond", data_dir=tmp_path
+    )
+
+    assert (tmp_path / "SH.600519.stock.csv").exists()
+    assert (tmp_path / "SZ.600519.bond.csv").exists()
+    assert load_tdx_data(
+        "600519", exchange="SH", asset_type="stock", data_dir=tmp_path
+    ).iloc[-1]["close"] == pytest.approx(1500.0)
+    assert load_tdx_data(
+        "600519", exchange="SZ", asset_type="bond", data_dir=tmp_path
+    ).iloc[-1]["close"] == pytest.approx(25.0)
+    with pytest.raises(ValueError, match="多个证券"):
+        load_tdx_data("600519", data_dir=tmp_path)
+
+
+def test_compound_key_update_migrates_legacy_code_only_snapshot(tmp_path):
+    bars = parse_kline_payload(
+        _payload([_row("20260105", 1500.0), _row("20260106", 1510.0)])
+    )[0]
+    upsert_tdx_bars("600519", bars, name="贵州茅台", data_dir=tmp_path)
+    update = parse_kline_payload(
+        _payload([_row("20260107", 1520.0)])
+    )[0]
+    result = upsert_tdx_bars(
+        "600519", update, name="贵州茅台", exchange="SH", asset_type="stock",
+        data_dir=tmp_path,
+    )
+    assert result["mode"] == "incremental"
+    assert result["rows"] == 3
+    assert load_tdx_data(
+        "600519", exchange="SH", asset_type="stock", data_dir=tmp_path
+    ).shape[0] == 3
