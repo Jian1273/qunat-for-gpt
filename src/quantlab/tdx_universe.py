@@ -149,7 +149,9 @@ def ingest_tdx_payload_batch(
     universe_by_code = {}
     if universe is not None:
         selected = load_tdx_universe(universe)
-        universe_by_code = {row["code"]: row for row in selected.to_dict("records")}
+        universe_by_code = {}
+        for row in selected.to_dict("records"):
+            universe_by_code.setdefault(row["code"], []).append(row)
 
     files = sorted(
         path for path in payload_root.iterdir()
@@ -166,10 +168,29 @@ def ingest_tdx_payload_batch(
         try:
             raw_payload = payload_path.read_text(encoding="utf-8-sig")
             _, payload_meta = parse_kline_payload(raw_payload)
-            code = _normalize_code(payload_meta.get("code", ""))
-            instrument = universe_by_code.get(code)
-            if universe_by_code and instrument is None:
+            raw_code = str(payload_meta.get("code", "")).strip().upper()
+            code = _normalize_code(raw_code)
+            candidates = universe_by_code.get(code, [])
+            exchange_hint = next(
+                (market for market in ("SH", "SZ", "BJ")
+                 if raw_code.startswith(market + ".") or raw_code.endswith("." + market)),
+                None,
+            )
+            setcode_hint = str(payload_meta.get("setcode", "")).strip()
+            if exchange_hint:
+                candidates = [row for row in candidates if row["exchange"] == exchange_hint]
+            if setcode_hint:
+                matched = [row for row in candidates if str(row["setcode"]) == setcode_hint]
+                if matched:
+                    candidates = matched
+            if universe_by_code and not candidates:
                 raise ValueError(f"证券代码 {code} 不在本次导入的证券清单中。")
+            if len(candidates) > 1:
+                raise ValueError(
+                    f"证券代码 {code} 在证券清单中对应多个市场，请在 payload Code 中提供交易所前缀，"
+                    "或提供可区分的 SetCode。"
+                )
+            instrument = candidates[0] if candidates else None
             summary = apply_tdx_payload(
                 raw_payload,
                 code=code,
