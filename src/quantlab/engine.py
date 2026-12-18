@@ -1,10 +1,11 @@
-"""Vectorized daily backtest engine with next-bar execution and trading costs."""
+"""Single-asset daily backtest engine with next-open execution and trading costs."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
 
+import numpy as np
 import pandas as pd
 
 from quantlab.data import normalize_ohlcv
@@ -30,13 +31,13 @@ def run_backtest(
     commission_bps: float = 5.0,
     slippage_bps: float = 2.0,
 ) -> BacktestResult:
-    """Backtest a target-exposure series; decisions execute at the next bar.
+    """Backtest a target exposure series; decisions execute at the next bar open.
 
-    A signal computed after close t is shifted to the next bar and is active from
-    that bar's open. It earns the open-to-next-open return, so an overnight gap
-    before the entry open is never credited to the new position. Turnover costs
-    are charged on the bar where the shifted position changes. The model is
-    long-only and does not model borrow, funding, intraday fills, or market impact.
+    Signals are computed after close t. The shifted target exposure is active at
+    open t+1 and earns the open-to-next-open return. The final open has no
+    forward price in the sample, so its not-yet-measurable holding period is
+    excluded from positions, turnover, and performance. Returns are indexed by
+    their ending date; positions and turnover are indexed by execution date.
     """
     bars = normalize_ohlcv(data)
     if not isfinite(initial_capital) or initial_capital <= 0:
@@ -50,34 +51,57 @@ def run_backtest(
         raise ValueError("手续费和滑点必须是有限且非负数值。")
     if commission_bps + slippage_bps >= 10_000:
         raise ValueError("手续费与滑点之和必须小于 10000 bps。")
+    if signal is None or not isinstance(signal, pd.Series):
+        raise ValueError("signal 必须是 pandas Series。")
+    if not signal.index.is_unique:
+        raise ValueError("signal 索引不能包含重复日期。")
 
     aligned_signal = signal.reindex(bars.index).ffill().fillna(0.0).clip(0.0, 1.0)
-    positions = aligned_signal.shift(1).fillna(0.0).rename("position")
-    price_returns = (
-        bars["open"].shift(-1).div(bars["open"]).sub(1.0).fillna(0.0)
-    )
-    turnover = positions.diff().abs()
-    turnover.iloc[0] = abs(float(positions.iloc[0]))
-    cost_rate = (commission_bps + slippage_bps) / 10_000.0
-    costs = turnover * cost_rate
-    net_returns = (positions * price_returns - costs).rename("strategy_return")
+    all_positions = aligned_signal.shift(1).fillna(0.0).rename("position")
+    all_turnover = all_positions.diff().abs()
+    all_turnover.iloc[0] = abs(float(all_positions.iloc[0]))
 
-    equity = (1.0 + net_returns).cumprod() * float(initial_capital)
-    equity.name = "strategy_equity"
-    benchmark_returns = price_returns
-    benchmark = (1.0 + benchmark_returns).cumprod() * float(initial_capital)
-    benchmark.name = "buy_hold_equity"
+    # Each position is held from open[t] to open[t+1]. The last row has no
+    # observable forward return and is intentionally omitted from performance.
+    positions = all_positions.iloc[:-1].rename("position")
+    turnover = all_turnover.iloc[:-1].rename("turnover")
+    market_returns = bars["open"].pct_change(fill_method=None).iloc[1:]
+    cost_rate = (commission_bps + slippage_bps) / 10_000.0
+    net_returns = (
+        positions.to_numpy() * market_returns.to_numpy()
+        - turnover.to_numpy() * cost_rate
+    )
+    returns = pd.Series(
+        net_returns,
+        index=market_returns.index,
+        name="strategy_return",
+        dtype=float,
+    )
+
+    equity_values = np.concatenate(
+        [[float(initial_capital)], float(initial_capital) * (1.0 + returns).cumprod().to_numpy()]
+    )
+    equity = pd.Series(equity_values, index=bars.index, name="strategy_equity")
+
+    benchmark_returns = market_returns.rename("benchmark_return")
+    benchmark_values = np.concatenate(
+        [[float(initial_capital)], float(initial_capital) * (1.0 + benchmark_returns).cumprod().to_numpy()]
+    )
+    benchmark = pd.Series(benchmark_values, index=bars.index, name="buy_hold_equity")
     drawdown = (equity / equity.cummax() - 1.0).rename("drawdown")
-    metrics = performance_metrics(equity, net_returns)
+
+    metrics = performance_metrics(equity, returns)
     metrics["benchmark_return"] = float((1.0 + benchmark_returns).prod() - 1.0)
-    metrics["exposure"] = float(positions.mean())
+    metrics["exposure"] = float(positions.mean()) if not positions.empty else 0.0
     metrics["turnover"] = float(turnover.sum())
-    trade_count = int(((positions > 0) & (positions.shift(1).fillna(0) <= 0)).sum())
+    trade_count = int(
+        ((positions > 0) & (positions.shift(1).fillna(0) <= 0)).sum()
+    )
 
     return BacktestResult(
         equity=equity,
         benchmark=benchmark,
-        returns=net_returns,
+        returns=returns,
         positions=positions,
         turnover=turnover,
         drawdown=drawdown,
