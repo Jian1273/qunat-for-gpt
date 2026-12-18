@@ -46,8 +46,9 @@ def test_universe_requires_exchange_asset_type_and_unique_codes():
             "code": "600519", "name": "重复代码", "exchange": "SZ", "asset_type": "bond"
         }]),
     ], ignore_index=True)
-    with pytest.raises(ValueError, match="冲突"):
-        load_tdx_universe(duplicate_code)
+    cross_market = load_tdx_universe(duplicate_code)
+    assert len(cross_market) == 3
+    assert cross_market["instrument_id"].nunique() == 3
 
 
 def test_universe_rejects_missing_fields_and_duplicate_instrument():
@@ -79,7 +80,7 @@ def test_batch_ingest_isolates_failures_and_persists_job(tmp_path):
     assert report["succeeded"] == 1
     assert report["failed"] == 1
     assert len(list_tdx_jobs(tmp_path / "store")) == 1
-    assert (tmp_path / "store" / "600519.csv").exists()
+    assert (tmp_path / "store" / "SH.600519.stock.csv").exists()
 
 
 def test_coverage_report_compares_universe_with_local_snapshots(tmp_path):
@@ -99,3 +100,4 @@ def test_coverage_report_compares_universe_with_local_snapshots(tmp_path):
     assert report["available_count"] == 1
     assert report["missing_count"] == 1
     assert report["coverage_ratio"] == pytest.approx(0.5)
+    assert (store_dir / "SH.600519.stock.csv").exists()
