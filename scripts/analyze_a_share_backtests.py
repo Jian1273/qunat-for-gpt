@@ -56,7 +56,7 @@ def main() -> int:
         data_dir = pathlib.Path.cwd() / data_dir
     manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
 
-    asset_reports: dict[str, Any] = {}
+    asset_reports = {}
     stock_frame = load_bars(data_dir / "stocks" / "600519_qfq.csv")
     strategies = {
         "buy_hold": ("buy_hold", {}),
