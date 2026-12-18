@@ -34,6 +34,10 @@ jobs:
         env:
           QUANTLAB_REAL_DATA_DIR: data/real_a_share
         run: pytest -q tests/test_real_data.py
+      - name: Generate real-market performance report
+        run: python scripts/analyze_a_share_backtests.py --data-dir data/real_a_share --output data/real_a_share/backtest_report.json
+      - name: Validate report JSON
+        run: python -m json.tool data/real_a_share/backtest_report.json > /dev/null
       - name: Upload downloaded A-share dataset and manifest
         if: always()
         uses: actions/upload-artifact@v4
