@@ -175,6 +175,7 @@ def test_load_tdx_data_filters_inclusive_dates_and_reports_missing(tmp_path):
     assert instruments[0]["rows"] == 3
 
 
+@pytest.mark.skipif(not (SNAPSHOT_DIR / "manifest.json").exists(), reason="bundled TDX sample snapshot is optional")
 def test_bundled_tdx_snapshot_is_ready_for_the_workbench():
     instruments = list_tdx_instruments(SNAPSHOT_DIR)
     assert {item["code"] for item in instruments} == {
