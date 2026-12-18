@@ -77,3 +77,21 @@ def test_normalize_rejects_non_positive_ohlc_prices():
     data = pd.DataFrame({"open": [100, 0], "close": [100, 101]}, index=index)
     with pytest.raises(ValueError):
         normalize_ohlcv(data)
+
+
+
+def test_normalize_rejects_inconsistent_high_low_bounds():
+    index = pd.bdate_range("2024-01-01", periods=2)
+    bad_high = pd.DataFrame(
+        {"open": [100, 100], "high": [99, 105], "low": [98, 99], "close": [100, 102]},
+        index=index,
+    )
+    bad_low = pd.DataFrame(
+        {"open": [100, 100], "high": [101, 105], "low": [101, 99], "close": [100, 102]},
+        index=index,
+    )
+
+    with pytest.raises(ValueError):
+        normalize_ohlcv(bad_high)
+    with pytest.raises(ValueError):
+        normalize_ohlcv(bad_low)
