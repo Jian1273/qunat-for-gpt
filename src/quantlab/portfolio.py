@@ -78,7 +78,9 @@ def _build_rebalance_schedule(
 
     schedule = pd.DataFrame(np.nan, index=price_index, columns=assets, dtype=float)
     for rebalance_date, row in desired.iterrows():
-        market_position = price_index.searchsorted(rebalance_date, side="left")
+        # Decisions are made at the signal date's close; execute at the next
+        # available close, never at the same closing print.
+        market_position = price_index.searchsorted(rebalance_date, side="right")
         if market_position < len(price_index):
             schedule.iloc[market_position] = row.to_numpy(dtype=float)
 
@@ -97,14 +99,15 @@ def run_portfolio_backtest(
 ) -> PortfolioResult:
     """Backtest a long-only portfolio with natural weight drift and rebalance costs.
 
-    Each row in target_weights is a rebalance instruction. It is mapped to the
-    next available market date, then executed on the following bar. Between
-    rebalance dates, holdings drift with asset returns; they are not silently
-    reset to target weights every day. Weights are non-negative and sum to at
-    most 100%; residual capital is zero-yield cash.
+    Each row in target_weights is a close-time rebalance decision. It is mapped
+    to the next available price date strictly after that timestamp, where the
+    rebalance is executed at the close. The new holdings earn the following
+    close-to-close interval. Between decisions, holdings drift naturally.
+    Weights are non-negative and sum to at most 100%; residual capital is
+    zero-yield cash. Turnover cost is charged at execution.
 
-    Turnover cost is charged on the execution bar. The benchmark is equal-weight
-    buy-and-hold: equal initial dollar allocation with weights naturally drifting.
+    The benchmark is equal-weight buy-and-hold with equal initial dollar
+    allocation and naturally drifting weights.
     """
     price_frame = _normalize_prices(prices)
     if not np.isfinite(initial_capital) or initial_capital <= 0:
@@ -122,7 +125,9 @@ def run_portfolio_backtest(
     desired, rebalance_mask = _build_rebalance_schedule(
         target_weights, price_frame.index, price_frame.columns
     )
-    asset_returns = price_frame.pct_change(fill_method=None).fillna(0.0)
+    asset_returns = (
+        price_frame.shift(-1).div(price_frame).sub(1.0).fillna(0.0)
+    )
     cost_rate = (commission_bps + slippage_bps) / 10_000.0
 
     asset_count = price_frame.shape[1]
@@ -135,9 +140,10 @@ def run_portfolio_backtest(
         daily_asset_returns = daily_returns.to_numpy(dtype=float)
         cost_fraction = 0.0
 
-        # A target observed at the previous close is executed for this bar.
-        if row_number > 0 and bool(rebalance_mask.iloc[row_number - 1]):
-            new_weights = desired.iloc[row_number - 1].to_numpy(dtype=float)
+        # A close-time target is executed at this bar's close and is held
+        # over the next close-to-close interval.
+        if bool(rebalance_mask.iloc[row_number]):
+            new_weights = desired.iloc[row_number].to_numpy(dtype=float)
             turnover = float(np.abs(new_weights - current_weights).sum())
             cost_fraction = turnover * cost_rate
             if cost_fraction >= 1.0:
