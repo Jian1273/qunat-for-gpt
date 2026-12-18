@@ -1,0 +1,114 @@
+{
+  "provider": "通达信连接器",
+  "source": "tdx-connector MCP · tdx_kline",
+  "schema_version": 1,
+  "volume_unit": "通达信 Rows.Volume 原始口径（未做二次换算）",
+  "symbols": {
+    "600519": {
+      "code": "600519",
+      "name": "贵州茅台",
+      "setcode": "1",
+      "adjustment": "前复权",
+      "file": "600519.csv",
+      "rows": 1400,
+      "first_date": "2021-03-15",
+      "last_date": "2026-12-18",
+      "last_close": 1516.439941,
+      "sha256": "972a846c81b4f6c3d0da46bc5f013bbdbcc92541499bc229e95493455a7c4253",
+      "initialized_at": "2026-12-18T15:28:24+08:00",
+      "updated_at": "2026-12-18T15:28:34+08:00",
+      "update_count": 2,
+      "last_update": {
+        "mode": "incremental",
+        "rows_added": 0,
+        "rows_updated": 0,
+        "at": "2026-12-18T15:28:34+08:00"
+      }
+    },
+    "000858": {
+      "code": "000858",
+      "name": "五粮液",
+      "setcode": "0",
+      "adjustment": "前复权",
+      "file": "000858.csv",
+      "rows": 1400,
+      "first_date": "2021-03-15",
+      "last_date": "2026-12-18",
+      "last_close": 76.150002,
+      "sha256": "5f7fbd81742957184a83079f1b56d0b4f94a0726a4284833f96f5b89e4afb5a4",
+      "initialized_at": "2026-12-18T15:28:24+08:00",
+      "updated_at": "2026-12-18T15:28:24+08:00",
+      "update_count": 1,
+      "last_update": {
+        "mode": "initialized",
+        "rows_added": 1400,
+        "rows_updated": 0,
+        "at": "2026-12-18T15:28:24+08:00"
+      }
+    },
+    "601318": {
+      "code": "601318",
+      "name": "中国平安",
+      "setcode": "1",
+      "adjustment": "前复权",
+      "file": "601318.csv",
+      "rows": 1400,
+      "first_date": "2021-03-15",
+      "last_date": "2026-12-18",
+      "last_close": 53.689999,
+      "sha256": "e2c419cb4b0274b07dc47e2dc93b589a75721d6ff4cd9ac3d73c7ba01cabc5d7",
+      "initialized_at": "2026-12-18T15:28:24+08:00",
+      "updated_at": "2026-12-18T15:28:24+08:00",
+      "update_count": 1,
+      "last_update": {
+        "mode": "initialized",
+        "rows_added": 1400,
+        "rows_updated": 0,
+        "at": "2026-12-18T15:28:24+08:00"
+      }
+    },
+    "600036": {
+      "code": "600036",
+      "name": "招商银行",
+      "setcode": "1",
+      "adjustment": "前复权",
+      "file": "600036.csv",
+      "rows": 1400,
+      "first_date": "2021-03-15",
+      "last_date": "2026-12-18",
+      "last_close": 42.779999,
+      "sha256": "76858ee92c38a84e612058237db447980cf57d1b0f665cc0bf52aa5e28885717",
+      "initialized_at": "2026-12-18T15:28:24+08:00",
+      "updated_at": "2026-12-18T15:28:24+08:00",
+      "update_count": 1,
+      "last_update": {
+        "mode": "initialized",
+        "rows_added": 1400,
+        "rows_updated": 0,
+        "at": "2026-12-18T15:28:24+08:00"
+      }
+    },
+    "300750": {
+      "code": "300750",
+      "name": "宁德时代",
+      "setcode": "0",
+      "adjustment": "前复权",
+      "file": "300750.csv",
+      "rows": 1400,
+      "first_date": "2021-03-15",
+      "last_date": "2026-12-18",
+      "last_close": 205.300003,
+      "sha256": "289711bafb1277ae8c1312c8a71c3e57a74bff1865b5396e1bdaf9c8bfb940d0",
+      "initialized_at": "2026-12-18T15:28:24+08:00",
+      "updated_at": "2026-12-18T15:28:24+08:00",
+      "update_count": 1,
+      "last_update": {
+        "mode": "initialized",
+        "rows_added": 1400,
+        "rows_updated": 0,
+        "at": "2026-12-18T15:28:24+08:00"
+      }
+    }
+  },
+  "updated_at": "2026-12-18T15:28:34+08:00"
+}

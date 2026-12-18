@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-from quantlab.data import (
-    load_baostock_data,
-    load_yahoo_data,
-    make_demo_data,
-    normalize_ohlcv,
-)
+from quantlab.data import make_demo_data, normalize_ohlcv
 from quantlab.diagnostics import cost_sensitivity_analysis
 from quantlab.engine import run_backtest
 from quantlab.portfolio import run_portfolio_backtest
 from quantlab.risk import risk_summary, rolling_risk_frame
 from quantlab.strategies import generate_signal
+from quantlab.tdx_store import list_tdx_instruments, load_tdx_data
 from quantlab.walkforward import run_walk_forward
+
+DATA_SOURCE_TDX = "通达信连接器"
+TDX_DATA_DIR = Path(
+    os.environ.get("QUANTLAB_TDX_DIR", str(Path(__file__).resolve().parent / "data" / "tdx"))
+)
 
 st.set_page_config(page_title="QuantLab | 量化研究工作台", page_icon="📈", layout="wide")
 
@@ -36,41 +40,67 @@ st.markdown(
 st.title("📈 QuantLab 量化研究工作台")
 st.caption("从行情数据、策略假设到可复现回测与风险诊断。研究工具，不构成投资建议。")
 
+try:
+    tdx_instruments = list_tdx_instruments(TDX_DATA_DIR)
+    tdx_store_error = ""
+except (OSError, ValueError) as error:
+    tdx_instruments = []
+    tdx_store_error = str(error)
+
 with st.sidebar:
     st.header("研究配置")
     data_source = st.radio(
         "行情来源",
-        ["BaoStock A股", "Yahoo Finance", "内置模拟数据", "上传 CSV"],
-        index=2,
+        [DATA_SOURCE_TDX, "上传 CSV", "内置模拟数据"],
+        index=0,
     )
-    default_symbol = (
-        "600519" if data_source == "BaoStock A股"
-        else "600519.SS" if data_source == "Yahoo Finance"
-        else "DEMO"
-    )
-    symbol = st.text_input(
-        "证券代码 / 数据标签",
-        value=default_symbol,
-        help="BaoStock 输入 6 位 A 股代码，如 600519；Yahoo 输入交易代码，如 600519.SS。",
-        key=f"symbol_{data_source}",
-    ).strip().upper()
-    if data_source in {"Yahoo Finance", "BaoStock A股"}:
-        today = date.today()
-        start_date = st.date_input("开始日期", value=today - timedelta(days=365 * 4))
-        end_date = st.date_input(
-            "结束日期（不含）" if data_source == "Yahoo Finance" else "结束日期（含）",
-            value=today,
-        )
-    else:
-        start_date = end_date = None
-    adjustflag = "2"
-    if data_source == "BaoStock A股":
-        adjustment_label = st.selectbox("价格复权口径", ["前复权（推荐）", "不复权"])
-        adjustflag = "2" if adjustment_label == "前复权（推荐）" else "3"
-        st.caption("数据源：BaoStock · 沪深 A 股日线 · 成交量单位为股")
+    symbol = "DEMO"
+    start_date = end_date = None
     uploaded_file = None
-    if data_source == "上传 CSV":
+    tdx_instrument: dict[str, Any] | None = None
+    if data_source == DATA_SOURCE_TDX:
+        if not tdx_instruments:
+            st.error(
+                tdx_store_error
+                or "未找到通达信本地数据快照，请先通过通达信连接器执行数据初始化。"
+            )
+            st.stop()
+        instrument_labels = {
+            f"{item['code']} · {item.get('name') or item['code']}": item
+            for item in tdx_instruments
+        }
+        selected_label = st.selectbox("标的（通达信日线）", list(instrument_labels))
+        tdx_instrument = instrument_labels[selected_label]
+        symbol = tdx_instrument["code"]
+        available_start = pd.Timestamp(tdx_instrument["first_date"]).date()
+        available_end = pd.Timestamp(tdx_instrument["last_date"]).date()
+        default_start = max(
+            available_start,
+            min(available_end, date.today() - timedelta(days=365 * 4)),
+        )
+        start_date = st.date_input(
+            "开始日期",
+            value=default_start,
+            min_value=available_start,
+            max_value=available_end,
+        )
+        end_date = st.date_input(
+            "结束日期（含）",
+            value=available_end,
+            min_value=available_start,
+            max_value=available_end,
+        )
+        updated_label = str(tdx_instrument.get("updated_at", ""))[:10]
+        st.caption(
+            f"数据源：通达信连接器 · {tdx_instrument.get('adjustment', '前复权')}日线 · "
+            f"本地快照 {int(tdx_instrument.get('rows', 0)):,} 根 · 更新于 {updated_label}"
+        )
+    elif data_source == "上传 CSV":
         uploaded_file = st.file_uploader("上传日线 CSV", type=["csv"])
+    else:
+        symbol = (
+            st.text_input("数据标签", value="DEMO", key="symbol_demo").strip().upper() or "DEMO"
+        )
     st.divider()
     strategy_name = st.selectbox(
         "策略",
@@ -98,22 +128,12 @@ with st.sidebar:
 
 
 @st.cache_data(show_spinner=False, ttl=900)
-def get_yahoo(symbol_value: str, start_value: date, end_value: date) -> pd.DataFrame:
-    return load_yahoo_data(symbol_value, start_value.isoformat(), end_value.isoformat())
-
-
-@st.cache_data(show_spinner=False, ttl=21600)
-def get_baostock(
-    symbol_value: str,
-    start_value: date,
-    end_value: date,
-    adjustment_value: str,
-) -> pd.DataFrame:
-    return load_baostock_data(
+def get_tdx(symbol_value: str, start_value: date, end_value: date) -> pd.DataFrame:
+    return load_tdx_data(
         symbol_value,
-        start_value.isoformat(),
-        end_value.isoformat(),
-        adjustment_value,
+        start=start_value.isoformat(),
+        end=end_value.isoformat(),
+        data_dir=TDX_DATA_DIR,
     )
 
 
@@ -122,19 +142,18 @@ def get_demo(symbol_value: str) -> pd.DataFrame:
     return make_demo_data(symbol=symbol_value)
 
 
-if data_source in {"Yahoo Finance", "BaoStock A股"} and start_date >= end_date:
+if data_source == DATA_SOURCE_TDX and start_date >= end_date:
     st.error("开始日期必须早于结束日期。")
     st.stop()
 
 try:
     with st.spinner("正在准备行情数据…"):
-        if data_source == "Yahoo Finance":
-            market_data = get_yahoo(symbol, start_date, end_date)
-            source_label = "Yahoo Finance · 自动调整日线"
-        elif data_source == "BaoStock A股":
-            market_data = get_baostock(symbol, start_date, end_date, adjustflag)
-            adjustment_name = "前复权" if adjustflag == "2" else "不复权"
-            source_label = f"BaoStock · {symbol} · {adjustment_name}日线"
+        if data_source == DATA_SOURCE_TDX:
+            market_data = get_tdx(symbol, start_date, end_date)
+            source_label = (
+                f"通达信连接器 · {symbol} {tdx_instrument.get('name', '')} · "
+                f"{tdx_instrument.get('adjustment', '前复权')}日线"
+            )
         elif data_source == "上传 CSV":
             if uploaded_file is None:
                 st.info("请在左侧上传 CSV。CSV 至少需要 Date 与 Close 列。")
@@ -173,8 +192,17 @@ except (ValueError, KeyError, TypeError) as error:
 
 if data_source == "内置模拟数据":
     st.warning("当前使用的是可重复生成的模拟数据，仅用于验证平台功能，不代表真实行情或可交易结果。")
-elif data_source in {"Yahoo Finance", "BaoStock A股"}:
-    st.caption(f"数据源：{source_label} · {market_data.index.min().date()} 至 {market_data.index.max().date()} · {len(market_data):,} 根日线")
+elif data_source == DATA_SOURCE_TDX:
+    last_update = tdx_instrument.get("last_update", {})
+    if last_update.get("mode") == "incremental":
+        added_rows = int(last_update.get("rows_added", 0))
+        update_note = f"最近一次由通达信连接器增量更新，新增 {added_rows} 根日线"
+    else:
+        update_note = "数据由通达信连接器初始化"
+    st.caption(
+        f"数据源：{source_label} · {market_data.index.min().date()} 至 "
+        f"{market_data.index.max().date()} · {len(market_data):,} 根日线 · {update_note}"
+    )
 else:
     st.caption(f"数据源：{source_label}")
 
@@ -332,35 +360,70 @@ with walk_forward_tab:
 with portfolio_tab:
     st.subheader("多资产组合回测")
     st.markdown(
-        "上传宽表格式的日收盘价 CSV：每列一个资产，日期列使用 Date / Datetime / Timestamp。"
-        "当前演示采用每日等权目标配置；信号在当日收盘后生成，于下一可用收盘价执行，并在之后的收盘到收盘区间持有。组合引擎支持自定义再平衡日、现金仓位和按持仓漂移计算的换手成本。"
+        "选择通达信本地快照中的全部标的，或上传宽表格式的日收盘价 CSV（每列一个资产，"
+        "日期列使用 Date / Datetime / Timestamp）。当前演示采用每日等权目标配置；"
+        "信号在当日收盘后生成，于下一可用收盘价执行，并在之后的收盘到收盘区间持有。"
+        "组合引擎支持自定义再平衡日、现金仓位和按持仓漂移计算的换手成本。"
     )
-    portfolio_file = st.file_uploader(
-        "上传多资产收盘价矩阵 CSV",
-        type=["csv"],
-        key="portfolio_prices_csv",
+    portfolio_source = st.radio(
+        "组合行情来源",
+        [DATA_SOURCE_TDX, "上传 CSV"],
+        horizontal=True,
+        key="portfolio_source",
     )
-    if portfolio_file is None:
-        st.info("示例格式：Date, AAPL, MSFT, SPY。需要至少两个交易日和一个资产。")
+    prices_matrix: pd.DataFrame | None = None
+    if portfolio_source == DATA_SOURCE_TDX:
+        st.caption("使用通达信本地快照中的全部标的收盘价，按共同交易日对齐后等权配置。")
+        if len(tdx_instruments) < 2:
+            st.info("通达信本地快照至少需要两只标的才能构建多资产组合。")
+        else:
+            try:
+                close_frame = pd.DataFrame(
+                    {
+                        f"{item['code']} {item.get('name') or item['code']}": load_tdx_data(
+                            item["code"], data_dir=TDX_DATA_DIR
+                        )["close"]
+                        for item in tdx_instruments
+                    }
+                ).dropna(how="any")
+                if len(close_frame) < 2:
+                    raise ValueError("标的之间共同交易日不足，无法构建多资产组合。")
+                prices_matrix = close_frame
+            except (ValueError, KeyError, TypeError) as error:
+                st.error(f"通达信组合数据加载失败：{error}")
     else:
+        portfolio_file = st.file_uploader(
+            "上传多资产收盘价矩阵 CSV",
+            type=["csv"],
+            key="portfolio_prices_csv",
+        )
+        if portfolio_file is None:
+            st.info("示例格式：Date, AAPL, MSFT, SPY。需要至少两个交易日和一个资产。")
+        else:
+            try:
+                raw_prices = pd.read_csv(portfolio_file)
+                date_column = next(
+                    (
+                        column
+                        for column in raw_prices.columns
+                        if str(column).strip().lower() in {"date", "datetime", "timestamp"}
+                    ),
+                    None,
+                )
+                if date_column is None:
+                    raise ValueError("CSV 必须包含 Date、Datetime 或 Timestamp 日期列。")
+                uploaded_prices = raw_prices.set_index(date_column)
+                uploaded_prices.index = pd.to_datetime(uploaded_prices.index, errors="coerce")
+                if uploaded_prices.index.isna().any():
+                    raise ValueError("CSV 日期列存在无法识别的日期。")
+                if uploaded_prices.shape[1] == 0:
+                    raise ValueError("CSV 至少需要一个资产价格列。")
+                prices_matrix = uploaded_prices
+            except (ValueError, KeyError, TypeError) as error:
+                st.error(f"组合数据解析失败：{error}")
+
+    if prices_matrix is not None:
         try:
-            raw_prices = pd.read_csv(portfolio_file)
-            date_column = next(
-                (
-                    column
-                    for column in raw_prices.columns
-                    if str(column).strip().lower() in {"date", "datetime", "timestamp"}
-                ),
-                None,
-            )
-            if date_column is None:
-                raise ValueError("CSV 必须包含 Date、Datetime 或 Timestamp 日期列。")
-            prices_matrix = raw_prices.set_index(date_column)
-            prices_matrix.index = pd.to_datetime(prices_matrix.index, errors="coerce")
-            if prices_matrix.index.isna().any():
-                raise ValueError("CSV 日期列存在无法识别的日期。")
-            if prices_matrix.shape[1] == 0:
-                raise ValueError("CSV 至少需要一个资产价格列。")
             equal_weights = pd.DataFrame(
                 1.0 / len(prices_matrix.columns),
                 index=prices_matrix.index,
@@ -479,6 +542,25 @@ with methodology_tab:
         }
     )
     st.dataframe(market_data.tail(10), use_container_width=True)
+    if tdx_instruments:
+        st.subheader("通达信数据快照（连接器维护）")
+        st.caption("数据初始化与增量更新均由通达信连接器完成；工作台只读取本地快照。")
+        snapshot_frame = pd.DataFrame(
+            [
+                {
+                    "代码": item["code"],
+                    "名称": item.get("name", ""),
+                    "复权": item.get("adjustment", ""),
+                    "行数": item.get("rows", 0),
+                    "起始日期": item.get("first_date", ""),
+                    "结束日期": item.get("last_date", ""),
+                    "最近更新": item.get("updated_at", ""),
+                    "更新次数": item.get("update_count", 0),
+                }
+                for item in tdx_instruments
+            ]
+        )
+        st.dataframe(snapshot_frame, use_container_width=True, hide_index=True)
 
 st.divider()
 st.markdown(

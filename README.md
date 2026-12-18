@@ -6,14 +6,14 @@
 
 ## 功能
 
-- **行情层**：BaoStock 沪深 A 股真实日线、Yahoo Finance 日线、CSV 导入、字段标准化和可重复的模拟数据。
+- **行情层**：通达信连接器提供沪深 A 股日线，负责本地快照的数据初始化和增量更新；同时支持 CSV 导入、字段标准化和可重复的模拟数据。
 - **策略实验室**：双均线趋势、RSI 均值回归、时间序列动量、买入并持有。
 - **回测引擎**：信号下一根 bar 执行，避免同 bar 前视；根据仓位变化扣除手续费和滑点。
 - **绩效分析**：累计收益、CAGR、波动率、Sharpe、Sortino、最大回撤、Calmar、盈利日占比和盈利因子。
 - **成本稳健性**：固定策略信号，对 0×、0.5×、1×、1.5×、2× 和 3× 成本情景进行压力测试，比较收益、Sharpe、回撤和换手。
 - **风险分析**：历史 VaR / CVaR、最差单日、滚动波动率、滚动 Sharpe 和回撤。
 - **Walk-forward**：滚动训练窗口内选参，下一段非重叠窗口做样本外验证；参数更新时连续计算仓位变更与交易成本。
-- **多资产组合**：多资产收盘价矩阵、下一可用收盘价执行、自然权重漂移、现金残余、按实际换手扣费和等权买入持有基准。
+- **多资产组合**：可直接使用通达信本地快照中的全部标的，也可上传多资产收盘价矩阵；下一可用收盘价执行、自然权重漂移、现金残余、按实际换手扣费和等权买入持有基准。
 - **工作台**：净值对比、持仓 / 信号检查、样本外验证、组合分析和结果 CSV 导出。
 - **工程化**：pytest 测试、Ruff lint、GitHub Actions、Docker 镜像。
 
@@ -31,22 +31,34 @@ pip install -e ".[dev]"
 streamlit run app.py
 ```
 
-打开 Streamlit 显示的本地地址。默认使用内置模拟行情；选择 BaoStock A股 可直接查询沪深股票至少三年以上的日线（例如 600519、000858、601318、600036、300750），选择前复权或不复权；也可用 Yahoo Finance 或上传 CSV。BaoStock 为可选依赖，需要先安装 pip install -e ".[cn-data]"。
+打开 Streamlit 显示的本地地址。默认行情来源为 **通达信连接器**，读取仓库内置的 `data/tdx` 本地快照（五只示例 A 股的前复权日线，2021-03-15 至 2026-12-18，每只 1400 根，可直接在左侧选择代码和日期范围）；也可切换为上传 CSV 或内置模拟数据。
 
-## A 股真实历史数据（BaoStock）
+## 通达信连接器数据源（初始化与增量更新）
 
-安装数据依赖：pip install -e ".[cn-data]"。
+平台的主行情来源为**通达信连接器**（tdx-connector MCP）：连接器负责行情数据的**初始化**和**增量更新**，QuantLab 只读取本地快照 `data/tdx/`，因此工作台可以在没有连接器凭证的沙箱 / 容器中离线运行。
 
-平台数据源支持 6 位沪深 A 股代码，例如 600519（贵州茅台）、000858（五粮液）、601318（中国平安）、600036（招商银行）、300750（宁德时代）。可以选择前复权（adjustflag=2）或不复权（adjustflag=3）。成交量单位为股，成交额单位为人民币元。
+- **本地快照结构**：`data/tdx/{code}.csv`（`date,open,high,low,close,volume,amount`）与 `data/tdx/manifest.json`。清单记录提供方、复权口径、行数、起止日期、文件 SHA-256、最近收盘价、初始化时间、最近更新时间、更新次数以及最近一次更新的模式和新增 / 修订行数。
+- **当前内置快照**：`600519 贵州茅台`、`000858 五粮液`、`601318 中国平安`、`600036 招商银行`、`300750 宁德时代`，均为通达信 `tdx_kline` 日线（`period="4"`）、前复权（`tqFlag="1"`），每只 1400 根（2021-03-15 至 2026-12-18），由连接器分页拉取后一次初始化写入。成交量沿用通达信 `Rows.Volume` 原始口径，未做二次换算。
+- **初始化**：连接器调用 `tdx_kline` 获取历史日线（单次上限 700 根，可用 `startxh` 分页），将原始返回保存为文件后通过同步脚本写入快照：
 
-下载可复现的真实样本（默认从 2023-01-01 到运行日）：
+```bash
+python scripts/sync_tdx_data.py --payload 600519_kline.txt --code 600519 \
+    --name 贵州茅台 --setcode 1 --adjustment 前复权 --store-dir data/tdx
+```
 
-    pip install -e ".[dev,cn-data]"
-    python scripts/fetch_a_share_history.py --start-date 2023-01-01 --output-dir data/real_a_share
-    QUANTLAB_REAL_DATA_DIR=data/real_a_share pytest tests/test_real_data.py
-    python scripts/analyze_a_share_backtests.py --data-dir data/real_a_share --output data/real_a_share/backtest_report.json
+- **增量更新**：再次调用 `tdx_kline`（例如 `wantNum=10` 拉取最近几根日线，无需全量重拉），用同一脚本导入即可。首次写入某代码时清单标记为 `initialized`；随后每次写入标记为 `incremental`：按交易日期去重，新日期追加、已有日期以最新返回修订（保持可复现的修订口径），并在清单中累计 `update_count` 与最近一次新增 / 修订行数。重复导入同一批数据是幂等的（新增 0、修订 0）。
+- **在代码中读取**：
 
-下载器保存每只股票的前复权和不复权日线、沪深 300 指数日线，以及包含提供方、复权标记、行数、起止日期和文件 SHA-256 的 manifest。实测报告包括贵州茅台的买入持有、双均线、RSI、动量策略，滚动样本外 Walk-forward，五只股票月度等权组合和沪深 300 基准。GitHub Actions 会定期（工作日 UTC 09:15）抓取真实行情，也可手动触发；每次下载后运行真实行情集成测试、生成 JSON 绩效报告，并保留行情与报告为 30 天有效的 Actions artifact。代码 push / PR 的真实数据验证由主 CI 单独执行，避免重复请求行情服务。BaoStock 前复权因子/口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。当前示例股票池是用于验证数据管线的固定样本，不代表无幸存者偏差的全市场股票池。
+```python
+from quantlab.tdx_store import load_tdx_data, list_tdx_instruments, upsert_tdx_bars
+
+instruments = list_tdx_instruments("data/tdx")
+bars = load_tdx_data("600519", start="2024-01-01", end="2026-12-18", data_dir="data/tdx")
+print(bars.attrs["provider"], bars.attrs["updated_at"], bars.attrs["last_update"])
+```
+
+- **部署**：`Dockerfile` 会把 `data/tdx` 一并打包进镜像；可用环境变量 `QUANTLAB_TDX_DIR` 覆盖快照目录。工作台“数据与方法”页展示当前快照清单及每只标的的更新次数。
+- 通达信前复权因子口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。示例股票池仅用于验证数据管线，不代表无幸存者偏差的全市场股票池。
 
 ## CSV 格式
 
@@ -64,6 +76,8 @@ streamlit run app.py
 docker build -t quantlab .
 docker run --rm -p 8501:8501 quantlab
 ```
+
+镜像会打包 `data/tdx` 通达信本地快照；如需使用其他快照目录，可挂载卷并设置 `QUANTLAB_TDX_DIR`。
 
 ## Walk-forward 样本外验证
 

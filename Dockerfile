@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY data ./data
 COPY app.py ./
 RUN pip install --upgrade pip && pip install .
 
