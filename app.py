@@ -32,9 +32,12 @@ with st.sidebar:
     st.header("研究配置")
     data_source = st.radio("行情来源", ["Yahoo Finance", "内置模拟数据", "上传 CSV"], index=1)
     symbol = st.text_input("标的代码 / 数据标签", value="DEMO").strip().upper()
-    today = date.today()
-    start_date = st.date_input("开始日期", value=today - timedelta(days=365 * 5))
-    end_date = st.date_input("结束日期（不含）", value=today)
+    if data_source == "Yahoo Finance":
+        today = date.today()
+        start_date = st.date_input("开始日期", value=today - timedelta(days=365 * 5))
+        end_date = st.date_input("结束日期（不含）", value=today)
+    else:
+        start_date = end_date = None
     uploaded_file = None
     if data_source == "上传 CSV":
         uploaded_file = st.file_uploader("上传日线 CSV", type=["csv"])
@@ -72,7 +75,7 @@ def get_demo(symbol_value: str) -> pd.DataFrame:
 
 
 
-if start_date >= end_date and data_source != "内置模拟数据":
+if data_source == "Yahoo Finance" and start_date >= end_date:
     st.error("开始日期必须早于结束日期。")
     st.stop()
 
