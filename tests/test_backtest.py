@@ -17,8 +17,11 @@ def test_signal_executes_on_next_bar_not_same_bar():
     assert result.positions.iloc[0] == 0
     assert result.positions.iloc[1] == 0
     assert result.positions.iloc[2] == 1
-    assert result.returns.iloc[2] == pytest.approx(0.0)
-    assert result.returns.iloc[3] == pytest.approx(0.10)
+    assert result.returns.iloc[1] == pytest.approx(0.0)
+    assert result.returns.iloc[2] == pytest.approx(0.10)
+    assert result.returns.index[2] == index[3]
+    assert result.equity.index[0] == index[0]
+    assert result.equity.index[-1] == index[-1]
 
 
 
@@ -32,8 +35,8 @@ def test_strategy_does_not_earn_overnight_gap_before_next_open_entry():
 
     # The jump from 100 to 120 occurs before the next-open entry is active.
     assert result.positions.iloc[2] == 1
+    assert result.returns.iloc[1] == 0.0
     assert result.returns.iloc[2] == 0.0
-    assert result.returns.iloc[3] == 0.0
 
 
 def test_trading_costs_reduce_equity():
