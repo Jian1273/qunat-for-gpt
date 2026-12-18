@@ -99,3 +99,28 @@ def test_normalize_rejects_inconsistent_high_low_bounds():
         normalize_ohlcv(bad_high)
     with pytest.raises(ValueError):
         normalize_ohlcv(bad_low)
+
+def test_transaction_cost_is_paid_before_the_holding_period_return():
+    index = pd.bdate_range("2024-01-01", periods=5)
+    open_price = pd.Series([100, 100, 100, 100, 110], index=index)
+    data = pd.DataFrame({"open": open_price, "close": open_price}, index=index)
+    signal = pd.Series([0, 0, 1, 1, 1], index=index)
+
+    result = run_backtest(
+        data,
+        signal,
+        commission_bps=100,
+        slippage_bps=100,
+    )
+
+    # A 2% execution cost is paid at the entry open, then the position earns
+    # 10% over the following interval: (1 - 0.02) * (1 + 0.10) - 1.
+    assert result.returns.iloc[-1] == pytest.approx(0.078)
+
+
+def test_backtest_rejects_leveraged_or_non_finite_target_exposure():
+    data = make_demo_data(periods=30)
+    with pytest.raises(ValueError, match="0 到 1"):
+        run_backtest(data, pd.Series(1.1, index=data.index))
+    with pytest.raises(ValueError, match="无穷"):
+        run_backtest(data, pd.Series(float("inf"), index=data.index))
