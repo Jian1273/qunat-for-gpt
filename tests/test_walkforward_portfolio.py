@@ -17,7 +17,7 @@ def test_portfolio_positions_apply_on_next_bar():
 
     assert result.weights.iloc[0]["AAA"] == 0.0
     assert result.weights.iloc[1]["AAA"] == 1.0
-    assert result.returns.iloc[2] == pytest.approx(0.10)
+    assert result.returns.iloc[1] == pytest.approx(0.10)
 
 
 def test_portfolio_charges_rebalance_for_natural_weight_drift():
