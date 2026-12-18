@@ -60,3 +60,20 @@ def test_invalid_capital_is_rejected():
 def test_normalize_rejects_missing_close():
     with pytest.raises(ValueError):
         normalize_ohlcv(pd.DataFrame({"open": [1, 2]}))
+
+
+
+def test_backtest_rejects_non_finite_cost_parameters():
+    data = make_demo_data(periods=30)
+    signal = pd.Series(1.0, index=data.index)
+    with pytest.raises(ValueError):
+        run_backtest(data, signal, commission_bps=float("nan"))
+    with pytest.raises(ValueError):
+        run_backtest(data, signal, slippage_bps=10_000)
+
+
+def test_normalize_rejects_non_positive_ohlc_prices():
+    index = pd.bdate_range("2024-01-01", periods=2)
+    data = pd.DataFrame({"open": [100, 0], "close": [100, 101]}, index=index)
+    with pytest.raises(ValueError):
+        normalize_ohlcv(data)
