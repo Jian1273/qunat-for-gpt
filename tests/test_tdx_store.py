@@ -280,6 +280,8 @@ def test_compound_key_update_migrates_legacy_code_only_snapshot(tmp_path):
     assert load_tdx_data(
         "600519", exchange="SH", asset_type="stock", data_dir=tmp_path
     ).shape[0] == 3
+    assert load_tdx_data("600519", data_dir=tmp_path).shape[0] == 3
+    assert list(get_tdx_manifest(tmp_path)["symbols"]) == ["SH.600519.stock"]
 
 
 
