@@ -1,0 +1,48 @@
+name: A-share real-data validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Historical start date (YYYY-MM-DD)"
+        required: false
+        default: "2023-01-01"
+  schedule:
+    - cron: "15 9 * * 1-5"
+permissions:
+  contents: read
+
+jobs:
+  real-a-share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install quantitative platform and BaoStock connector
+        run: python -m pip install -e ".[dev,cn-data]"
+      - name: Download 3+ years of real A-share daily bars
+        env:
+          INPUT_START_DATE: ${{ github.event.inputs.start_date }}
+        run: |
+          START_DATE="${INPUT_START_DATE:-2023-01-01}"
+          python scripts/fetch_a_share_history.py --start-date "$START_DATE" --minimum-years 3 --output-dir data/real_a_share
+      - name: Run real-market integration tests
+        env:
+          QUANTLAB_REAL_DATA_DIR: data/real_a_share
+        run: pytest -q tests/test_real_data.py
+      - name: Generate real-market performance report
+        run: python scripts/analyze_a_share_backtests.py --data-dir data/real_a_share --output data/real_a_share/backtest_report.json
+      - name: Validate report JSON
+        run: python -m json.tool data/real_a_share/backtest_report.json > /dev/null
+      - name: Upload downloaded A-share dataset and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantlab-a-share-3y-${{ github.run_number }}
+          path: data/real_a_share/
+          if-no-files-found: warn
+          retention-days: 30
