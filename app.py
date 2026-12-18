@@ -287,7 +287,7 @@ with portfolio_tab:
     st.subheader("多资产组合回测")
     st.markdown(
         "上传宽表格式的日收盘价 CSV：每列一个资产，日期列使用 Date / Datetime / Timestamp。"
-        "当前演示采用每日等权目标配置；组合引擎支持自定义目标权重、现金仓位和换手成本。"
+        "当前演示采用每日等权目标配置；信号在当日收盘后生成，于下一可用收盘价执行，并在之后的收盘到收盘区间持有。组合引擎支持自定义再平衡日、现金仓位和按持仓漂移计算的换手成本。"
     )
     portfolio_file = st.file_uploader(
         "上传多资产收盘价矩阵 CSV",
