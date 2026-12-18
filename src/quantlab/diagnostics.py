@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 
 import pandas as pd
 
@@ -31,7 +32,7 @@ def cost_sensitivity_analysis(
         raise ValueError("成本压力测试倍数必须是有限的非负数值。") from exc
     if not scenarios:
         raise ValueError("至少需要一个成本压力测试情景。")
-    if any(not pd.notna(value) or value < 0 or value == float("inf") for value in scenarios):
+    if any(not isfinite(value) or value < 0 for value in scenarios):
         raise ValueError("成本压力测试倍数必须是有限的非负数值。")
     if len(set(scenarios)) != len(scenarios):
         raise ValueError("成本压力测试倍数不能重复。")
