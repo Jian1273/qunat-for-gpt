@@ -336,9 +336,9 @@ def upsert_tdx_bars(
             "provider": PROVIDER_NAME,
             "identity_schema": (
                 "exchange.code.asset_type"
-                if exchange_key and not any(key == symbol for key in manifest["symbols"])
+                if all("." in key for key in symbols)
                 else "legacy.code"
-                if not exchange_key and not any("." in key for key in manifest["symbols"])
+                if all("." not in key for key in symbols)
                 else "mixed"
             ),
             "source": SOURCE_ENDPOINT,
