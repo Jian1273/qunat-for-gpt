@@ -299,7 +299,7 @@ def upsert_tdx_bars(
     # Immutable point-in-time copy of every successful dataset state.
     version_dir = store_dir / "versions" / instrument_id
     version_dir.mkdir(parents=True, exist_ok=True)
-    version_stamp = "".join(char if char.isalnum() or char in "-_ ." else "-" for char in now)
+    version_stamp = "".join(char if char.isalnum() or char in "-_." else "-" for char in now)
     version_name = f"{version_stamp}-{entry['sha256'][:12]}.csv"
     version_path = version_dir / version_name
     version_tmp = version_path.with_suffix(".csv.tmp")
