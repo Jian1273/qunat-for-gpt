@@ -101,3 +101,37 @@ def test_coverage_report_compares_universe_with_local_snapshots(tmp_path):
     assert report["missing_count"] == 1
     assert report["coverage_ratio"] == pytest.approx(0.5)
     assert (store_dir / "SH.600519.stock.csv").exists()
+
+
+
+def test_batch_requires_market_hint_when_same_code_exists_in_multiple_markets(tmp_path):
+    payload_dir = tmp_path / "payloads"
+    payload_dir.mkdir()
+    (payload_dir / "ambiguous.json").write_text(
+        _payload("600519", "测试证券"), encoding="utf-8"
+    )
+    universe = pd.DataFrame([
+        {"code": "600519", "name": "沪市证券", "exchange": "SH", "asset_type": "stock"},
+        {"code": "600519", "name": "深市证券", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    report = ingest_tdx_payload_batch(payload_dir, tmp_path / "store", universe=universe)
+    assert report["failed"] == 1
+    assert "多个市场" in report["items"][0]["error"]
+    assert not (tmp_path / "store" / "SH.600519.stock.csv").exists()
+    assert not (tmp_path / "store" / "SZ.600519.stock.csv").exists()
+
+
+def test_batch_uses_exchange_prefix_for_compound_instrument_identity(tmp_path):
+    payload_dir = tmp_path / "payloads"
+    payload_dir.mkdir()
+    (payload_dir / "sh.json").write_text(
+        _payload("SH.600519", "沪市证券"), encoding="utf-8"
+    )
+    universe = pd.DataFrame([
+        {"code": "600519", "name": "沪市证券", "exchange": "SH", "asset_type": "stock"},
+        {"code": "600519", "name": "深市证券", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    report = ingest_tdx_payload_batch(payload_dir, tmp_path / "store", universe=universe)
+    assert report["succeeded"] == 1
+    assert (tmp_path / "store" / "SH.600519.stock.csv").exists()
+    assert not (tmp_path / "store" / "SZ.600519.stock.csv").exists()
