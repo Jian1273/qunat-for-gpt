@@ -294,3 +294,20 @@ def test_store_rejects_mixed_adjustment_modes_for_one_instrument(tmp_path):
             "600519", bars, exchange="SH", asset_type="stock",
             adjustment="不复权", data_dir=tmp_path,
         )
+
+
+
+def test_historical_snapshot_hash_is_verified_before_reading(tmp_path):
+    bars = parse_kline_payload(_payload([_row("20260105", 1500.0)]))[0]
+    result = upsert_tdx_bars(
+        "600519", bars, exchange="SH", asset_type="stock", data_dir=tmp_path,
+        timestamp="2026-01-05T16:00:00+08:00",
+    )
+    relative = result["versions"][0]
+    version_path = tmp_path / relative
+    version_path.write_text("tampered", encoding="utf-8")
+    with pytest.raises(ValueError, match="版本校验失败"):
+        load_tdx_data(
+            "600519", exchange="SH", asset_type="stock", data_dir=tmp_path,
+            version=version_path.name,
+        )
