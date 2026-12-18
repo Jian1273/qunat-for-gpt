@@ -9,8 +9,10 @@ import streamlit as st
 
 from quantlab.data import load_yahoo_data, make_demo_data, normalize_ohlcv
 from quantlab.engine import run_backtest
+from quantlab.portfolio import run_portfolio_backtest
 from quantlab.risk import risk_summary, rolling_risk_frame
 from quantlab.strategies import generate_signal
+from quantlab.walkforward import run_walk_forward
 
 st.set_page_config(page_title="QuantLab | 量化研究工作台", page_icon="📈", layout="wide")
 
@@ -61,7 +63,10 @@ with st.sidebar:
     initial_capital = st.number_input("初始资金", min_value=1_000.0, max_value=100_000_000.0, value=100_000.0, step=10_000.0)
     commission_bps = st.number_input("单边手续费（bps）", min_value=0.0, max_value=100.0, value=5.0, step=1.0)
     slippage_bps = st.number_input("单边滑点（bps）", min_value=0.0, max_value=100.0, value=2.0, step=1.0)
-    st.caption("修改参数后，回测结果会自动重新计算。")
+    st.divider()
+    wf_train_size = st.number_input("Walk-forward 训练长度（日）", min_value=30, max_value=2000, value=252, step=21)
+    wf_test_size = st.number_input("Walk-forward 测试长度（日）", min_value=2, max_value=500, value=63, step=21)
+    st.caption("修改参数后，当前策略回测会自动重新计算。")
 
 
 @st.cache_data(show_spinner=False, ttl=900)
@@ -139,8 +144,8 @@ k4.metric("最大回撤", fmt_pct(m["max_drawdown"]))
 k5.metric("年化波动率", fmt_pct(m["annual_volatility"]))
 k6.metric("交易次数", f'{result.trade_count:,}')
 
-overview, risk_tab, signals_tab, methodology_tab = st.tabs(
-    ["绩效与净值", "风险诊断", "信号与持仓", "数据与方法"]
+overview, risk_tab, signals_tab, walk_forward_tab, portfolio_tab, methodology_tab = st.tabs(
+    ["绩效与净值", "风险诊断", "信号与持仓", "Walk-forward 样本外", "多资产组合", "数据与方法"]
 )
 
 with overview:
@@ -213,6 +218,147 @@ with signals_tab:
     st.line_chart(signal_frame, height=340)
     st.dataframe(signal_frame.tail(20), use_container_width=True)
 
+
+with walk_forward_tab:
+    st.subheader("滚动样本外验证")
+    st.markdown(
+        "每个测试窗口只使用此前训练窗口选择参数；测试区间彼此不重叠，"
+        "仓位与换手成本跨参数更新点连续衔接。该结果用于研究验证，不等同于实盘成交。"
+    )
+    wf_param_grids = {
+        "双均线趋势": {"fast": [10, 20, 30], "slow": [40, 60, 90]},
+        "RSI 均值回归": {"period": [10, 14, 20], "entry": [25, 30], "exit": [50, 55, 60]},
+        "时间序列动量": {"lookback": [20, 40, 60, 90], "threshold": [0.0, 0.02]},
+        "买入并持有": {},
+    }
+    st.caption(
+        f"训练窗口：{int(wf_train_size)} 根日线 · "
+        f"测试窗口：{int(wf_test_size)} 根日线 · "
+        f"训练目标：Sharpe 比率 · 参数候选：{sum(1 for _ in [0]) if not wf_param_grids[strategy_name] else '网格搜索'}"
+    )
+    if len(market_data) < int(wf_train_size + wf_test_size):
+        st.warning("当前数据长度不足以形成一个完整的训练 + 测试窗口，请缩短窗口或换用更长历史数据。")
+    elif st.button("运行 Walk-forward 验证", type="primary", key="run_walk_forward"):
+        try:
+            with st.spinner("正在逐窗训练、选择参数并计算样本外收益…"):
+                wf_result = run_walk_forward(
+                    market_data,
+                    strategy_map[strategy_name],
+                    param_grid=wf_param_grids[strategy_name],
+                    train_size=int(wf_train_size),
+                    test_size=int(wf_test_size),
+                    initial_capital=float(initial_capital),
+                    commission_bps=float(commission_bps),
+                    slippage_bps=float(slippage_bps),
+                )
+            wm = wf_result.metrics
+            wb = wf_result.benchmark_metrics
+            w1, w2, w3, w4 = st.columns(4)
+            w1.metric("样本外累计收益", fmt_pct(wm["total_return"]))
+            w2.metric("样本外 CAGR", fmt_pct(wm["cagr"]))
+            w3.metric("样本外 Sharpe", fmt_num(wm["sharpe"]))
+            w4.metric("样本外最大回撤", fmt_pct(wm["max_drawdown"]))
+            st.caption(f"等权买入持有基准累计收益：{fmt_pct(wb['total_return'])}")
+            wf_chart = pd.DataFrame(
+                {
+                    "Walk-forward 策略": wf_result.equity / initial_capital,
+                    "等权买入持有": wf_result.benchmark_equity / initial_capital,
+                }
+            )
+            st.line_chart(wf_chart, height=300)
+            st.subheader("逐窗口参数与样本外表现")
+            st.dataframe(wf_result.folds, use_container_width=True)
+            st.download_button(
+                "下载 Walk-forward 明细 CSV",
+                data=wf_result.folds.to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"{symbol or 'quantlab'}_walk_forward_folds.csv",
+                mime="text/csv",
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            st.error(f"Walk-forward 验证失败：{error}")
+    else:
+        st.info("点击上方按钮执行滚动样本外验证。参数选择只使用每个测试窗口之前的数据。")
+
+with portfolio_tab:
+    st.subheader("多资产组合回测")
+    st.markdown(
+        "上传宽表格式的日收盘价 CSV：每列一个资产，日期列使用 Date / Datetime / Timestamp。"
+        "当前演示采用每日等权目标配置；组合引擎支持自定义目标权重、现金仓位和换手成本。"
+    )
+    portfolio_file = st.file_uploader(
+        "上传多资产收盘价矩阵 CSV",
+        type=["csv"],
+        key="portfolio_prices_csv",
+    )
+    if portfolio_file is None:
+        st.info("示例格式：Date, AAPL, MSFT, SPY。需要至少两个交易日和一个资产。")
+    else:
+        try:
+            raw_prices = pd.read_csv(portfolio_file)
+            date_column = next(
+                (
+                    column
+                    for column in raw_prices.columns
+                    if str(column).strip().lower() in {"date", "datetime", "timestamp"}
+                ),
+                None,
+            )
+            if date_column is None:
+                raise ValueError("CSV 必须包含 Date、Datetime 或 Timestamp 日期列。")
+            prices_matrix = raw_prices.set_index(date_column)
+            prices_matrix.index = pd.to_datetime(prices_matrix.index, errors="coerce")
+            if prices_matrix.index.isna().any():
+                raise ValueError("CSV 日期列存在无法识别的日期。")
+            equal_weights = pd.DataFrame(
+                1.0 / len(prices_matrix.columns),
+                index=prices_matrix.index,
+                columns=prices_matrix.columns,
+            )
+            portfolio_result = run_portfolio_backtest(
+                prices_matrix,
+                equal_weights,
+                initial_capital=float(initial_capital),
+                commission_bps=float(commission_bps),
+                slippage_bps=float(slippage_bps),
+            )
+            pm = portfolio_result.metrics
+            p1, p2, p3, p4 = st.columns(4)
+            p1.metric("组合累计收益", fmt_pct(pm["total_return"]))
+            p2.metric("组合 CAGR", fmt_pct(pm["cagr"]))
+            p3.metric("Sharpe", fmt_num(pm["sharpe"]))
+            p4.metric("最大回撤", fmt_pct(pm["max_drawdown"]))
+            portfolio_chart = pd.DataFrame(
+                {
+                    "多资产组合": portfolio_result.equity / initial_capital,
+                    "等权买入持有": portfolio_result.benchmark / initial_capital,
+                }
+            )
+            st.line_chart(portfolio_chart, height=300)
+            st.caption(
+                f"平均实际仓位：{fmt_pct(pm['average_exposure'])} · "
+                f"累计换手：{fmt_num(pm['cumulative_turnover'])} · "
+                f"资产数：{prices_matrix.shape[1]}"
+            )
+            st.subheader("实际资产权重")
+            st.line_chart(portfolio_result.weights, height=240)
+            portfolio_export = pd.DataFrame(
+                {
+                    "equity": portfolio_result.equity,
+                    "benchmark": portfolio_result.benchmark,
+                    "daily_return": portfolio_result.returns,
+                    "turnover": portfolio_result.turnover,
+                    "drawdown": portfolio_result.drawdown,
+                }
+            ).join(portfolio_result.weights.add_prefix("weight_"))
+            st.download_button(
+                "下载组合回测明细 CSV",
+                data=portfolio_export.to_csv(index_label="date").encode("utf-8-sig"),
+                file_name="quantlab_portfolio_backtest.csv",
+                mime="text/csv",
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            st.error(f"组合回测失败：{error}")
+
 with methodology_tab:
     st.subheader("回测约定")
     st.markdown(
@@ -220,7 +366,9 @@ with methodology_tab:
         - **无未来函数**：信号由当日收盘价计算，实际仓位在下一根日线生效。
         - **交易成本**：仓位变化时按换手 ×（手续费 + 滑点）扣费，参数采用单边 bps。
         - **收益口径**：日线收盘到收盘收益；当前引擎为多头 / 空仓模型，目标仓位范围 0–100%。
-        - **基准**：同一价格序列的买入并持有，不扣交易成本。
+        - **基准**：单资产基准为买入并持有；组合基准为等权初始配置后自然漂移，两者均不扣基准交易成本。
+        - **Walk-forward**：每个滚动训练窗仅用训练期指标选参，紧接其后的非重叠测试窗计算 OOS 收益；持仓和窗口边界换手成本连续计算。
+        - **组合约束**：只支持非负权重，总仓位不超过 100%；未投资部分按现金处理，当前现金收益率为 0。
         - **年化口径**：日频收益按 252 个交易日年化；无风险利率暂按 0 处理。
         - **风险边界**：未模拟盘中成交、涨跌停、停牌、融资融券、资金费率、冲击成本和税费。
         """
@@ -240,6 +388,6 @@ with methodology_tab:
 
 st.divider()
 st.markdown(
-    '<p class="muted">QuantLab v0.1 · 研究与教育用途。历史回测不代表未来表现；上线实盘前必须完成独立验证、风控审计和券商模拟环境测试。</p>',
+    '<p class="muted">QuantLab v0.2 · 研究与教育用途。历史回测不代表未来表现；上线实盘前必须完成独立验证、风控审计和券商模拟环境测试。</p>',
     unsafe_allow_html=True,
 )

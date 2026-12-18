@@ -11,7 +11,9 @@
 - **回测引擎**：信号下一根 bar 执行，避免同 bar 前视；根据仓位变化扣除手续费和滑点。
 - **绩效分析**：累计收益、CAGR、波动率、Sharpe、Sortino、最大回撤、Calmar、盈利日占比和盈利因子。
 - **风险分析**：历史 VaR / CVaR、最差单日、滚动波动率、滚动 Sharpe 和回撤。
-- **工作台**：净值对比、持仓 / 信号检查、结果 CSV 导出。
+- **Walk-forward**：滚动训练窗口内选参，下一段非重叠窗口做样本外验证；参数更新时连续计算仓位变更与交易成本。
+- **多资产组合**：多资产价格矩阵、目标权重矩阵、次日生效、现金残余、组合换手成本和等权买入持有基准。
+- **工作台**：净值对比、持仓 / 信号检查、样本外验证、组合分析和结果 CSV 导出。
 - **工程化**：pytest 测试、Ruff lint、GitHub Actions、Docker 镜像。
 
 ## 快速开始
@@ -47,6 +49,42 @@ docker build -t quantlab .
 docker run --rm -p 8501:8501 quantlab
 ```
 
+## Walk-forward 样本外验证
+
+```python
+from quantlab.data import load_yahoo_data
+from quantlab.walkforward import run_walk_forward
+
+bars = load_yahoo_data("SPY", "2015-01-01", "2025-01-01")
+result = run_walk_forward(
+    bars,
+    strategy="ma_cross",
+    param_grid={"fast": [10, 20, 30], "slow": [40, 60, 90]},
+    train_size=252,
+    test_size=63,
+    commission_bps=5,
+    slippage_bps=2,
+)
+print(result.metrics)
+print(result.folds)
+```
+
+每个训练窗口结束后才会选择该窗口的参数，并应用于其后的测试窗口。测试窗口相邻且不重叠；目标信号由收盘价生成并延后一根日线生效。训练窗口仅用于选参，不计入 OOS 汇总绩效。窗口边界的目标仓位变更会进入组合换手成本。
+
+## 多资产组合回测
+
+```python
+import pandas as pd
+from quantlab.portfolio import run_portfolio_backtest
+
+prices = pd.read_csv("close_prices.csv", index_col="Date", parse_dates=True)
+weights = pd.DataFrame(1 / len(prices.columns), index=prices.index, columns=prices.columns)
+result = run_portfolio_backtest(prices, weights, commission_bps=5, slippage_bps=2)
+print(result.metrics)
+```
+
+价格矩阵每列一个资产；权重矩阵使用相同资产列。引擎只允许非负权重，单日目标总仓位不能超过 100%，未配置资金按零收益现金处理。日线信号下一根 bar 生效，换手按各资产权重绝对变化之和计算。
+
 ## 回测约定与限制
 
 1. 策略在 t 日收盘后计算信号，仓位从 t+1 日开始生效。
@@ -65,8 +103,8 @@ ruff check src app.py tests
 
 ## 路线图
 
-- **下一阶段**：多资产组合回测、资产权重 / 再平衡、行业与基准归因。
-- **研究质量**：滚动样本外验证、Walk-forward、参数稳定性、交易级别归因和基准对齐。
+- **下一阶段**：自定义多资产权重策略、波动率目标、风险平价、行业与因子归因。
+- **研究质量**：交易级别归因、参数稳定性热力图、Bootstrap / Monte Carlo、组合级 Walk-forward。
 - **数据治理**：缓存 / 复权校验、交易日历、数据版本、供应商适配器和质量报告。
 - **实盘前置**：纸面交易、订单状态机、限额 / 熔断、审计日志、密钥管理和人工审批；通过独立验收前不启用真实资金交易。
 

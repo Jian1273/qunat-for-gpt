@@ -1,0 +1,84 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from quantlab.data import make_demo_data
+from quantlab.portfolio import run_portfolio_backtest
+from quantlab.walkforward import run_walk_forward
+
+
+def test_portfolio_positions_apply_on_next_bar():
+    index = pd.bdate_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"AAA": [100, 100, 110, 110]}, index=index)
+    weights = pd.DataFrame({"AAA": [1.0, 1.0, 1.0, 1.0]}, index=index)
+
+    result = run_portfolio_backtest(
+        prices, weights, commission_bps=0, slippage_bps=0
+    )
+
+    assert result.weights.iloc[0]["AAA"] == 0.0
+    assert result.weights.iloc[1]["AAA"] == 1.0
+    assert result.returns.iloc[2] == pytest.approx(0.10)
+
+
+def test_portfolio_turnover_costs_reduce_equity():
+    index = pd.bdate_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"AAA": [100, 100, 100, 100]}, index=index)
+    weights = pd.DataFrame({"AAA": [1.0, 1.0, 0.0, 0.0]}, index=index)
+
+    free = run_portfolio_backtest(prices, weights, commission_bps=0, slippage_bps=0)
+    charged = run_portfolio_backtest(prices, weights, commission_bps=10, slippage_bps=0)
+
+    assert charged.equity.iloc[-1] < free.equity.iloc[-1]
+
+
+def test_portfolio_rejects_leverage_and_short_weights():
+    index = pd.bdate_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"AAA": [100, 101, 102], "BBB": [100, 99, 98]}, index=index)
+    leveraged = pd.DataFrame({"AAA": [0.7] * 3, "BBB": [0.4] * 3}, index=index)
+    short = pd.DataFrame({"AAA": [-0.1] * 3, "BBB": [0.0] * 3}, index=index)
+
+    with pytest.raises(ValueError):
+        run_portfolio_backtest(prices, leveraged)
+    with pytest.raises(ValueError):
+        run_portfolio_backtest(prices, short)
+
+
+def test_walk_forward_returns_only_non_overlapping_future_windows():
+    data = make_demo_data(periods=240, seed=11)
+    result = run_walk_forward(
+        data,
+        strategy="momentum",
+        param_grid={"lookback": [5, 10], "threshold": [0.0]},
+        train_size=120,
+        test_size=30,
+    )
+
+    assert len(result.folds) == 4
+    assert len(result.returns) == 120
+    assert result.returns.index.is_unique
+    assert result.returns.index[0] == data.index[120]
+    assert result.returns.index[-1] == data.index[-1]
+    assert result.equity.iloc[-1] > 0
+
+
+def test_walk_forward_parameter_selection_does_not_see_first_test_window():
+    data = make_demo_data(periods=240, seed=19)
+    changed = data.copy()
+    changed.loc[data.index[120]:, "close"] *= 1.7
+
+    grid = {"lookback": [5, 10, 20], "threshold": [0.0]}
+    original = run_walk_forward(
+        data, "momentum", grid, train_size=120, test_size=30
+    )
+    altered = run_walk_forward(
+        changed, "momentum", grid, train_size=120, test_size=30
+    )
+
+    assert original.folds.loc[0, "best_params"] == altered.folds.loc[0, "best_params"]
+
+
+def test_walk_forward_rejects_insufficient_history():
+    data = make_demo_data(periods=100)
+    with pytest.raises(ValueError):
+        run_walk_forward(data, "buy_hold", train_size=80, test_size=30)
