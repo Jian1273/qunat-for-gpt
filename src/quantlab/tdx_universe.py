@@ -15,7 +15,7 @@ from typing import Any
 
 import pandas as pd
 
-from .tdx_store import apply_tdx_payload, get_tdx_manifest
+from .tdx_store import apply_tdx_payload, get_tdx_manifest, parse_kline_payload
 
 UNIVERSE_COLUMNS = ("code", "name", "exchange", "asset_type")
 
@@ -153,9 +153,10 @@ def ingest_tdx_payload_batch(
     if not payload_root.is_dir():
         raise ValueError(f"通达信 payload 目录不存在：{payload_root}")
 
-    allowed_codes = None
+    universe_by_code = {}
     if universe is not None:
-        allowed_codes = set(load_tdx_universe(universe)["code"])
+        selected = load_tdx_universe(universe)
+        universe_by_code = {row["code"]: row for row in selected.to_dict("records")}
 
     files = sorted(
         path for path in payload_root.iterdir()
@@ -167,14 +168,20 @@ def ingest_tdx_payload_batch(
 
     for payload_path in files:
         try:
+            raw_payload = payload_path.read_text(encoding="utf-8-sig")
+            _, payload_meta = parse_kline_payload(raw_payload)
+            code = _normalize_code(payload_meta.get("code", ""))
+            instrument = universe_by_code.get(code)
+            if universe_by_code and instrument is None:
+                raise ValueError(f"证券代码 {code} 不在本次导入的证券清单中。")
             summary = apply_tdx_payload(
-                payload_path.read_text(encoding="utf-8-sig"),
+                raw_payload,
+                code=code,
+                name=instrument["name"] if instrument else None,
+                setcode=instrument["setcode"] if instrument and instrument["setcode"] else None,
                 adjustment=adjustment,
                 data_dir=store_root,
             )
-            code = summary["code"]
-            if allowed_codes is not None and code not in allowed_codes:
-                raise ValueError(f"证券代码 {code} 不在本次导入的证券清单中。")
             items.append({
                 "file": payload_path.name,
                 "code": code,
