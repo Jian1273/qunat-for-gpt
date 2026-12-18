@@ -6,7 +6,7 @@
 
 ## 功能
 
-- **行情层**：BaoStock 沪深 A 股真实日线、Yahoo Finance 日线、CSV 导入、字段标准化和可重复的模拟数据。
+- **行情层**：BaoStock 沪深 A 股真实日线、通达信连接器 payload 本地快照、Yahoo Finance 日线、CSV 导入、字段标准化和可重复的模拟数据。
 - **策略实验室**：双均线趋势、RSI 均值回归、时间序列动量、买入并持有。
 - **回测引擎**：信号下一根 bar 执行，避免同 bar 前视；根据仓位变化扣除手续费和滑点。
 - **绩效分析**：累计收益、CAGR、波动率、Sharpe、Sortino、最大回撤、Calmar、盈利日占比和盈利因子。
@@ -47,6 +47,31 @@ streamlit run app.py
     python scripts/analyze_a_share_backtests.py --data-dir data/real_a_share --output data/real_a_share/backtest_report.json
 
 下载器保存每只股票的前复权和不复权日线、沪深 300 指数日线，以及包含提供方、复权标记、行数、起止日期和文件 SHA-256 的 manifest。实测报告包括贵州茅台的买入持有、双均线、RSI、动量策略，滚动样本外 Walk-forward，五只股票月度等权组合和沪深 300 基准。GitHub Actions 会定期（工作日 UTC 09:15）抓取真实行情，也可手动触发；每次下载后运行真实行情集成测试、生成 JSON 绩效报告，并保留行情与报告为 30 天有效的 Actions artifact。代码 push / PR 的真实数据验证由主 CI 单独执行，避免重复请求行情服务。BaoStock 前复权因子/口径与其他行情软件可能存在差异；请固定快照与抓取时间，不要混合不同提供商的复权序列。当前示例股票池是用于验证数据管线的固定样本，不代表无幸存者偏差的全市场股票池。
+
+## 通达信全市场数据中心（首期批量导入）
+
+当前分支已恢复并扩展通达信连接器数据落盘能力。数据中心页面位于 Streamlit「数据中心」，支持导入证券清单、批量上传已保存的 tdx_kline JSON/TXT payload、逐证券失败隔离、仅重试失败文件、幂等增量合并、任务报告、数据版本校验和覆盖率统计。
+
+证券清单 CSV 必须包含：
+
+| 字段 | 说明 | 示例 |
+|---|---|---|
+| code | 六位证券代码，保留前导零 | 000858 |
+| name | 证券简称 | 五粮液 |
+| exchange | SH / SZ / BJ | SZ |
+| asset_type | 资产类别 | stock |
+| setcode | 通达信市场代码，可选 | 0 |
+
+行情快照现按 exchange.code.asset_type 复合身份存储（例如 SH.600519.stock.csv），允许不同市场存在相同六位代码；旧版六位代码快照可继续读取，并在首次按复合身份更新时迁移历史行情。每次成功更新都会在 versions/ 下保存带 SHA-256 标识的不可变 CSV 快照，读取接口可指定历史版本。若 payload 只有六位代码且证券清单中存在多个同码标的，批量导入会拒绝该文件，避免写错市场；请提供 Code 交易所前缀（如 SH.600519）或可区分的 SetCode。通达信在线自动遍历/分页抓取和后台调度仍待实现，不能把本地批量 payload 导入误认为已经具备在线全市场自动抓取。
+
+可通过 UI 上传多个 payload 文件；也可使用现有单文件脚本：
+
+```bash
+python scripts/sync_tdx_data.py --payload 600519_kline.txt --code 600519 --name 贵州茅台
+python scripts/sync_tdx_data.py --list
+```
+
+`tdx_kline` 的实际网络请求由外部 tdx-connector MCP 执行；QuantLab 负责解析、校验、存储和研究读取。上传文件应保留连接器原始返回内容，便于追溯。
 
 ## CSV 格式
 
