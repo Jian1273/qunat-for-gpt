@@ -10,6 +10,7 @@ from quantlab.tdx_universe import (
     list_tdx_jobs,
     load_tdx_universe,
     save_tdx_universe,
+    retry_failed_tdx_job,
 )
 
 
@@ -150,3 +151,30 @@ def test_coverage_does_not_double_count_ambiguous_legacy_code_only_snapshot(tmp_
     report = build_tdx_coverage_report(tmp_path, universe=universe)
     assert report["available_count"] == 0
     assert report["missing_count"] == 2
+
+
+
+def test_retry_failed_job_processes_only_failed_payload_files(tmp_path):
+    payload_dir = tmp_path / "payloads"
+    payload_dir.mkdir()
+    (payload_dir / "600519.json").write_text(
+        _payload("600519", "贵州茅台"), encoding="utf-8"
+    )
+    failed_path = payload_dir / "000858.json"
+    failed_path.write_text("invalid payload", encoding="utf-8")
+    universe = pd.DataFrame([
+        {"code": "600519", "name": "贵州茅台", "exchange": "SH", "asset_type": "stock"},
+        {"code": "000858", "name": "五粮液", "exchange": "SZ", "asset_type": "stock"},
+    ])
+    store_dir = tmp_path / "store"
+    first = ingest_tdx_payload_batch(payload_dir, store_dir, universe=universe)
+    assert first["succeeded"] == 1
+    assert first["failed"] == 1
+
+    failed_path.write_text(_payload("000858", "五粮液"), encoding="utf-8")
+    retried = retry_failed_tdx_job(store_dir, first["job_id"], universe=universe)
+    assert retried["parent_job_id"] == first["job_id"]
+    assert retried["total"] == 1
+    assert retried["succeeded"] == 1
+    assert retried["items"][0]["file"] == "000858.json"
+    assert (store_dir / "SZ.000858.stock.csv").exists()
