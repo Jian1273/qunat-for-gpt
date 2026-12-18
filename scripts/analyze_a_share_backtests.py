@@ -26,7 +26,7 @@ STOCKS = {
 }
 
 
-def load_bars(path: Path) -> pd.DataFrame:
+def load_bars(path: pathlib.Path) -> pd.DataFrame:
     frame = pd.read_csv(path, parse_dates=["date"])
     return frame.set_index("date").sort_index()
 
@@ -53,7 +53,7 @@ def main() -> int:
 
     data_dir = args.data_dir
     if not data_dir.is_absolute():
-        data_dir = Path.cwd() / data_dir
+        data_dir = pathlib.Path.cwd() / data_dir
     manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
 
     asset_reports: dict[str, Any] = {}
@@ -190,7 +190,7 @@ def main() -> int:
 
     output_path = args.output
     if not output_path.is_absolute():
-        output_path = Path.cwd() / output_path
+        output_path = pathlib.Path.cwd() / output_path
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
