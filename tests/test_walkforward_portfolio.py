@@ -107,7 +107,8 @@ def test_walk_forward_returns_only_non_overlapping_future_windows():
 def test_walk_forward_parameter_selection_does_not_see_first_test_window():
     data = make_demo_data(periods=240, seed=19)
     changed = data.copy()
-    changed.loc[data.index[120]:, "close"] *= 1.7
+    future_mask = changed.index >= data.index[120]
+    changed.loc[future_mask, ["open", "high", "low", "close"]] *= 1.7
 
     grid = {"lookback": [5, 10, 20], "threshold": [0.0]}
     original = run_walk_forward(
