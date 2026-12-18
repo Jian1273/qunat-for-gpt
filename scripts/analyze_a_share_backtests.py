@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+import datetime
 import json
 import math
-from pathlib import Path
-from typing import Any
+import pathlib
 
 import pandas as pd
 
@@ -17,7 +16,7 @@ from quantlab.strategies import generate_signal
 from quantlab.walkforward import run_walk_forward
 
 
-DEFAULT_DATA_DIR = Path("data/real_a_share")
+DEFAULT_DATA_DIR = pathlib.Path("data/real_a_share")
 STOCKS = {
     "600519": "贵州茅台",
     "000858": "五粮液",
@@ -42,11 +41,11 @@ def finite_metrics(metrics: dict[str, float]) -> dict[str, float | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument("--data-dir", type=pathlib.Path, default=DEFAULT_DATA_DIR)
     parser.add_argument(
         "--output",
-        type=Path,
-        default=Path("data/real_a_share/backtest_report.json"),
+        type=pathlib.Path,
+        default=pathlib.Path("data/real_a_share/backtest_report.json"),
     )
     parser.add_argument("--commission-bps", type=float, default=5.0)
     parser.add_argument("--slippage-bps", type=float, default=10.0)
@@ -168,7 +167,7 @@ def main() -> int:
 
     report = {
         "report_version": 1,
-        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "provider": manifest["provider"],
         "source_retrieved_at_utc": manifest["retrieved_at_utc"],
         "data_start": manifest["requested_start_date"],
