@@ -402,6 +402,10 @@ def load_tdx_data(
         if not candidates:
             raise ValueError(f"未找到数据版本：{version}")
         path = store_dir / candidates[-1]
+        expected_hash = path.stem.rsplit("-", 1)[-1]
+        actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path.exists() else ""
+        if actual_hash != expected_hash:
+            raise ValueError(f"数据版本校验失败：{version}")
     else:
         path = store_dir / str(entry.get("file", f"{instrument_id}.csv"))
     if not path.exists():
