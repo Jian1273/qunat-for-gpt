@@ -22,7 +22,7 @@ st.caption("管理证券清单、通达信行情快照、批量导入任务与�
 
 default_dir = Path(os.environ.get("QUANTLAB_TDX_DIR", Path.cwd() / "data" / "tdx"))
 store_dir = Path(st.text_input("本地数据目录", value=str(default_dir))).expanduser()
-st.caption("在线行情请求仍由外部 tdx-connector MCP 执行；本页负责导入连接器保存的原始 payload 并管理本地快照。")
+st.caption("在线行情请求仍由外部 tdx-connector MCP 执行；本页负责导入连接器保存的原始 payload 并管理本地快照。行情文件按 exchange.code.asset_type 独立存储，每次成功更新都会保留不可变版本。")
 
 tab_universe, tab_ingest, tab_status = st.tabs(["证券清单", "批量导入", "覆盖率与任务"])
 
