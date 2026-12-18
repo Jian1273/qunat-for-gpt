@@ -229,6 +229,12 @@ def upsert_tdx_bars(
     asset_key = asset_type.lower() if asset_type else None
     if bool(exchange_key) != bool(asset_key):
         raise ValueError("exchange 与 asset_type 必须同时提供。")
+    if exchange_key and exchange_key not in {"SH", "SZ", "BJ"}:
+        raise ValueError("exchange 仅支持 SH、SZ、BJ。")
+    if asset_key and (not asset_key.replace("_", "").isalnum() or not asset_key.isascii()):
+        raise ValueError("asset_type 只能包含 ASCII 字母、数字和下划线。")
+    if adjustment not in {"前复权", "不复权", "后复权"}:
+        raise ValueError("不支持的复权口径。")
     instrument_id = f"{exchange_key}.{symbol}.{asset_key}" if exchange_key else symbol
     store_dir = _resolve_dir(data_dir)
     store_dir.mkdir(parents=True, exist_ok=True)
@@ -248,6 +254,10 @@ def upsert_tdx_bars(
             legacy_path = store_dir / str(legacy.get("file", f"{symbol}.csv"))
     previous_source = path if path.exists() else legacy_path
     previous = _read_store_file(previous_source) if previous_source and previous_source.exists() else None
+    if previous is not None and previous_entry.get("adjustment", adjustment) != adjustment:
+        raise ValueError(
+            "同一证券快照不能混合不同复权口径；请为不同复权口径使用独立数据目录。"
+        )
 
     if previous is None:
         mode = "initialized"
