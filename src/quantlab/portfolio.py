@@ -83,7 +83,13 @@ def run_portfolio_backtest(
     if desired.index.tz is not None:
         desired.index = desired.index.tz_convert(None)
     desired = desired.apply(pd.to_numeric, errors="raise")
-    desired = desired.reindex(index=price_frame.index, columns=price_frame.columns).ffill().fillna(0.0)
+    aligned_index = desired.index.union(price_frame.index).sort_values()
+    desired = (
+        desired.reindex(index=aligned_index, columns=price_frame.columns)
+        .ffill()
+        .reindex(price_frame.index)
+        .fillna(0.0)
+    )
 
     values = desired.to_numpy(dtype=float)
     if not np.isfinite(values).all():
