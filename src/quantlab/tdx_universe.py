@@ -193,7 +193,7 @@ def ingest_tdx_payload_batch(
             setcode_hint = str(payload_meta.get("setcode", "")).strip()
             if exchange_hint:
                 candidates = [row for row in candidates if row["exchange"] == exchange_hint]
-            if setcode_hint:
+            if setcode_hint and any(row["setcode"] for row in candidates):
                 candidates = [
                     row for row in candidates if str(row["setcode"]) == setcode_hint
                 ]
