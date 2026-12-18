@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from pathlib import Path
 
 import pandas as pd
@@ -64,7 +65,7 @@ with tab_ingest:
     adjustment = st.selectbox("复权口径", ["前复权", "不复权", "后复权"])
     if st.button("开始批量导入", type="primary", disabled=not payload_files):
         try:
-            inbox = store_dir / "inbox"
+            inbox = store_dir / "inbox" / uuid.uuid4().hex
             inbox.mkdir(parents=True, exist_ok=True)
             for uploaded in payload_files:
                 target = inbox / Path(uploaded.name).name
