@@ -51,6 +51,7 @@ with st.sidebar:
         "证券代码 / 数据标签",
         value=default_symbol,
         help="BaoStock 输入 6 位 A 股代码，如 600519；Yahoo 输入交易代码，如 600519.SS。",
+        key=f"symbol_{data_source}",
     ).strip().upper()
     if data_source in {"Yahoo Finance", "BaoStock A股"}:
         today = date.today()
@@ -100,7 +101,7 @@ def get_yahoo(symbol_value: str, start_value: date, end_value: date) -> pd.DataF
     return load_yahoo_data(symbol_value, start_value.isoformat(), end_value.isoformat())
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=21600)
 def get_baostock(
     symbol_value: str,
     start_value: date,
