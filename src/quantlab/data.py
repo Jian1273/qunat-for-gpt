@@ -64,6 +64,10 @@ def normalize_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     for column in ("open", "high", "low"):
         data[column] = data[column].fillna(data["close"])
     data["volume"] = data["volume"].fillna(0).clip(lower=0)
+    if (data[["open", "high", "low", "close"]] <= 0).any().any():
+        raise ValueError("OHLC 价格必须全部大于 0。")
+    if (data["high"] < data["low"]).any():
+        raise ValueError("OHLC 数据异常：High 不能低于 Low。")
     return data.astype(float)
 
 
