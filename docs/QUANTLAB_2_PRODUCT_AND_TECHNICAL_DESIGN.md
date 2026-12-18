@@ -264,7 +264,7 @@ QuantLab 是面向个人量化研究者和小型研究团队的研究型工作�
               │                       │
 ┌─────────────▼────────────┐ ┌────────▼───────────────────────┐
 │ Domain / Research Engine │ │ Provider / Storage Adapters   │
-│ Features & Labels        │ │ BaoStock | Yahoo | CSV         │
+│ Features & Labels        │ │ TDX File Adapter | CSV Import │
 │ Strategy Registry        │ │ Metadata DB | Parquet Store    │
 │ ML Pipeline              │ │ Model Artifact Store           │
 │ Backtest & Validation    │ │ Cache | Manifest | Calendar    │
@@ -468,7 +468,7 @@ class MarketDataProvider(Protocol):
 - 是否提供停牌、交易状态、ST、复权因子等字段；
 - 限频与并发约束。
 
-BaoStock 接入需明确区分供应商前复权、不复权和交易状态字段。不得假定某一个 Adapter 的能力对所有数据源都成立。
+TDX 接入需明确区分原始日线、证券品种、价格精度和成交量单位；不得将股票、指数、基金、债券的字段尺度混用。
 
 ### 5.4 初始化、更新与版本策略
 
@@ -1137,7 +1137,7 @@ Job 字段：
 交付：
 - SQLite 元数据层；
 - Parquet 行情仓库；
-- BaoStock/CSV Provider Adapter；
+- TDX 官方完整日线包导入与 vipdoc 本地文件 Provider Adapter；
 - UI 新建、初始化、更新、质量检查、版本查看；
 - 任务状态和错误日志；
 - 数据清单导出与备份。
@@ -1230,7 +1230,7 @@ Job 字段：
 这些是可执行的默认假设，不阻止后续调整。需要产品负责人最终确认的主要问题只有：
 - 是否长期坚持 Streamlit，还是在 2.0 之后迁移到独立前后端；
 - 目标使用方式是单人个人研究，还是需要多人、账号和权限；
-- 首期股票池是手动自选/固定示例，还是需要立即引入全市场历史证券主数据。
+- 首期默认以沪深北全市场 A 股作为策略研究池；其他品种作为独立可选池。全历史时点证券状态以 TDX 可验证的数据覆盖为准，并对缺失部分明确标记。
 
 ---
 
@@ -1442,3 +1442,9 @@ QuantLab 2.0 的质量标准不是“功能按钮数量”，而是每一个研�
 | 存储 | 原始 TDX 文件快照 + Parquet 标准化行情 + SQLite 元数据 |
 | BaoStock / Yahoo | 不作为默认源；如保留仅作将来用户明确启用的独立 Adapter，不混入 TDX 数据集 |
 
+
+## 20.11 技术资料与实施参考
+
+- 通达信官方个人行情数据说明：[沪深京日线数据完整包](https://www.tdx.com.cn/article/vipdata.html.)。该页说明数据包包含 A 股、B 股、交易所指数、板块指数、回购、可交易基金和可转债等沪深京日线数据，并说明放入客户端 `vipdoc` 目录的使用方式。
+- TDX 本地日线文件解析参考：[Pytdx Reader 接口](https://pytdx-docs.readthedocs.io/zh-cn/latest/pytdx_reader/)。文档展示了 `vipdoc/sh/lday/`、`vipdoc/sz/lday/` 和 `.day` 文件的读取方式。QuantLab 实现必须自行增加品种单位、数据完整性和版本管理测试，不能只因第三方 Reader 能解析文件就视为全市场质量已通过。
+- TDX 数据包和客户端版本可能发生变化；实现时需将真实样本文件固定为 parser fixture，并记录来源、抓取日期和 SHA-256。
