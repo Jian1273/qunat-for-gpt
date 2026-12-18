@@ -40,6 +40,8 @@ def run_backtest(
     their ending date; positions and turnover are indexed by execution date.
     """
     bars = normalize_ohlcv(data)
+    if len(bars) < 2:
+        raise ValueError("回测至少需要两根有效日线。")
     if not isfinite(initial_capital) or initial_capital <= 0:
         raise ValueError("初始资金必须是有限且大于 0 的数值。")
     if (
