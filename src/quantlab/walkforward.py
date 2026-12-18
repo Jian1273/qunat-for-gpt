@@ -159,7 +159,9 @@ def run_walk_forward(
         bars.index[bars.index.get_loc(oos_index[0]) - 1],
     )
 
-    benchmark_returns = bars["close"].pct_change(fill_method=None).reindex(oos_index).fillna(0.0)
+    benchmark_returns = (
+        bars["open"].shift(-1).div(bars["open"]).sub(1.0).fillna(0.0).reindex(oos_index)
+    )
     benchmark_equity = _equity_with_anchor(
         benchmark_returns,
         initial_capital,
