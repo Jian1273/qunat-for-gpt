@@ -231,10 +231,14 @@ with walk_forward_tab:
         "时间序列动量": {"lookback": [20, 40, 60, 90], "threshold": [0.0, 0.02]},
         "买入并持有": {},
     }
+    candidate_grid = wf_param_grids[strategy_name]
+    candidate_count = 1
+    for candidate_values in candidate_grid.values():
+        candidate_count *= len(candidate_values)
     st.caption(
         f"训练窗口：{int(wf_train_size)} 根日线 · "
         f"测试窗口：{int(wf_test_size)} 根日线 · "
-        f"训练目标：Sharpe 比率 · 参数候选：{sum(1 for _ in [0]) if not wf_param_grids[strategy_name] else '网格搜索'}"
+        f"训练目标：Sharpe 比率 · 参数组合：{candidate_count} 组"
     )
     if len(market_data) < int(wf_train_size + wf_test_size):
         st.warning("当前数据长度不足以形成一个完整的训练 + 测试窗口，请缩短窗口或换用更长历史数据。")
@@ -309,6 +313,8 @@ with portfolio_tab:
             prices_matrix.index = pd.to_datetime(prices_matrix.index, errors="coerce")
             if prices_matrix.index.isna().any():
                 raise ValueError("CSV 日期列存在无法识别的日期。")
+            if prices_matrix.shape[1] == 0:
+                raise ValueError("CSV 至少需要一个资产价格列。")
             equal_weights = pd.DataFrame(
                 1.0 / len(prices_matrix.columns),
                 index=prices_matrix.index,
