@@ -148,6 +148,8 @@ def ingest_tdx_payload_batch(
     *,
     universe: str | Path | pd.DataFrame | None = None,
     adjustment: str = "前复权",
+    only_files: list[str] | None = None,
+    parent_job_id: str | None = None,
 ) -> dict[str, Any]:
     """Ingest saved connector payloads with per-file failure isolation."""
     payload_root = Path(payload_dir).expanduser()
@@ -166,8 +168,11 @@ def ingest_tdx_payload_batch(
         path for path in payload_root.iterdir()
         if path.is_file() and path.suffix.lower() in {".json", ".txt"}
     )
+    if only_files is not None:
+        requested = set(only_files)
+        files = [path for path in files if path.name in requested]
     if not files:
-        raise ValueError("payload 目录中没有 .json 或 .txt 文件。")
+        raise ValueError("payload 目录中没有符合条件的 .json 或 .txt 文件。")
 
     job_id = uuid.uuid4().hex
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -232,6 +237,7 @@ def ingest_tdx_payload_batch(
     report = {
         "job_id": job_id,
         "job_type": "tdx_payload_batch_ingest",
+        "parent_job_id": parent_job_id,
         "status": "completed" if succeeded == len(items) else "partial" if succeeded else "failed",
         "started_at": started_at,
         "finished_at": finished_at,
@@ -263,3 +269,39 @@ def list_tdx_jobs(data_dir: str | Path, limit: int = 20) -> list[dict[str, Any]]
         if len(reports) >= limit:
             break
     return reports
+
+
+
+def retry_failed_tdx_job(
+    data_dir: str | Path,
+    job_id: str,
+    *,
+    universe: str | Path | pd.DataFrame | None = None,
+    adjustment: str = "前复权",
+) -> dict[str, Any]:
+    """Retry only failed payload files from a persisted batch job."""
+    root = Path(data_dir).expanduser()
+    report_path = root / "jobs" / f"{job_id}.json"
+    if not report_path.exists():
+        raise ValueError(f"找不到批量任务：{job_id}")
+    try:
+        previous = json.loads(report_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"批量任务记录损坏：{job_id}") from exc
+    failed_files = [
+        item["file"] for item in previous.get("items", [])
+        if item.get("status") == "failed" and item.get("file")
+    ]
+    if not failed_files:
+        raise ValueError(f"任务 {job_id} 没有可重试的失败文件。")
+    payload_root = Path(previous.get("payload_dir", "")).expanduser()
+    if not payload_root.is_dir():
+        raise ValueError("原始 payload 目录已不存在，无法自动重试。")
+    return ingest_tdx_payload_batch(
+        payload_root,
+        root,
+        universe=universe,
+        adjustment=adjustment,
+        only_files=failed_files,
+        parent_job_id=job_id,
+    )
