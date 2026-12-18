@@ -194,9 +194,9 @@ def ingest_tdx_payload_batch(
             if exchange_hint:
                 candidates = [row for row in candidates if row["exchange"] == exchange_hint]
             if setcode_hint:
-                matched = [row for row in candidates if str(row["setcode"]) == setcode_hint]
-                if matched:
-                    candidates = matched
+                candidates = [
+                    row for row in candidates if str(row["setcode"]) == setcode_hint
+                ]
             if universe_by_code and not candidates:
                 raise ValueError(f"证券代码 {code} 不在本次导入的证券清单中。")
             if len(candidates) > 1:
