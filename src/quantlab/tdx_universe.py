@@ -119,6 +119,8 @@ def build_tdx_coverage_report(
             "first_date": entry.get("first_date", "") if available else "",
             "last_date": entry.get("last_date", "") if available else "",
             "updated_at": entry.get("updated_at", "") if available else "",
+            "version_count": len(entry.get("versions", [])) if available else 0,
+            "sha256": entry.get("sha256", "") if available else "",
         })
 
     total = len(records)
