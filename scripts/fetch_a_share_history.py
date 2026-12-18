@@ -111,7 +111,7 @@ def write_dataset(
         "name": name,
         "adjustment": adjustment,
         "adjustflag": provider_adjustflag,
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "first_date": frame["date"].min().date().isoformat(),
         "last_date": frame["date"].max().date().isoformat(),
         "sha256": sha256_file(path),
